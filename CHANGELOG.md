@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.10.1] - 2026-11-30
+
+### Changed
+
+- Stop requiring agent cost comments on pull requests
+
 ## [17.10.0] - 2026-11-27
 
 ### Added
