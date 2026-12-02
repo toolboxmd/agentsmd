@@ -145,7 +145,7 @@ the user wants solved.
   continue your task. For a user-controlled repository, if the fix needs no
   user-owned decision, start a worker at once in its own workspace under Delivery
   Authority for the Issue, branch, PR and review, and report its name; otherwise
-  state the decision needed, preserving merge approval and Human Gates.
+  state the decision needed, preserving merge authority and Human Gates.
   File problems in repositories the user does not control,
   or that only the user can fix (hardware, accounts, billing, credentials, app
   settings), in the private tracker that preferences name; if none is named,
@@ -301,7 +301,8 @@ Authority through routine in-scope steps without asking again.
 
 - A requested GitHub implementation includes Issue updates, an exclusive branch
   and workspace, implementation, proof, versioning, commits, push, and PRs.
-  Final PR merges require human approval for the task and intended base.
+  Follow the project's own `AGENTS.md` when it grants agents merge authority;
+  otherwise final PR merges require human approval for the task and intended base.
   Approval to merge or ship carries through routine fixes, retries, and
   follow-up or replacement PRs needed to complete that same task. Changed
   commits, versions, or PR numbers alone do not require another approval.
