@@ -37,7 +37,7 @@ PREFERENCES_SECTION = "PREFERENCES.md"
 # Claude Code and Grok cap hook context at 10,000 characters; past it Claude
 # silently gets a file path and a 2,000-character preview. Codex caps a hook
 # message at about 2,500 tokens, counted as UTF-8 bytes / 4. OpenCode documents
-# no cap. 10,000 UTF-8 bytes fits every harness.
+# no cap. Antigravity uses the same conservative, unverified context budget.
 MAX_CONTEXT_BYTES = 10000
 # Context budgets in characters (#175): the triad together, and preferences.
 DIRECTION_CAP_CHARACTERS = 1500
@@ -248,7 +248,7 @@ def uninitialized_payload(
 def not_in_repository_payload(cwd: str) -> dict[str, object]:
     return {
         "status": "not_in_repository",
-        "cwd": str(Path(cwd).expanduser().resolve()),
+        "cwd": str(Path(cwd).expanduser().resolve()) if cwd else "",
         "action": (
             "No Project Direction was loaded. Move into a Git project "
             "repository before project work."
@@ -631,7 +631,7 @@ def cached_value(session_key: str, key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def write_cached(session_key: str, key: str, value: str) -> None:
+def write_cached(session_key: str, key: str, value: str, **fields: str) -> None:
     destination = cache_path(session_key)
     try:
         cached = json.loads(destination.read_text(encoding="utf-8"))
@@ -639,6 +639,7 @@ def write_cached(session_key: str, key: str, value: str) -> None:
         cached = {}
     if not isinstance(cached, dict):
         cached = {}
+    cached.update(fields)
     cached[key] = value
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
@@ -1037,6 +1038,8 @@ def record(path: str, data: str | None, append: bool, written: dict[str, str | N
 
 
 def read_file(path: str) -> str | None:
+    if not Path(path).is_absolute():
+        return None
     try:
         return Path(path).read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
@@ -1142,6 +1145,8 @@ def body_file(value: str, stdin: str | None, directory: Path,
                 "cannot read; write it only from a heredoc. "
             )
         return written[path], ""
+    if not Path(path).is_absolute():
+        return None, "A relative body file needs a known command working directory. "
     try:
         return Path(path).read_text(encoding="utf-8", errors="replace"), ""
     except OSError:
@@ -1472,7 +1477,7 @@ def elon_gate(event_input: dict[str, object], cwd: str) -> str | None:
                       and not segments[0].children
                       and re.fullmatch(r"[-A-Za-z0-9 _./=:,@+]+", text) is not None)
         inspection = ShellInspection()
-        blocked = check_shell_script(segments, Path(cwd), {}, inspection, allow_help=allow_help)
+        blocked = check_shell_script(segments, Path(cwd).absolute() if cwd else Path(), {}, inspection, allow_help=allow_help)
         if blocked:
             return blocked
         if inspection.shell_input and visible_script_create("\n".join(inspection.unchecked)):
@@ -1506,7 +1511,7 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
     if not isinstance(event_input, dict):
         return report_input_error("expected a JSON object")
     cwd_value = event_input.get("cwd")
-    if not isinstance(cwd_value, str) or not cwd_value.strip():
+    if not isinstance(cwd_value, str) or (not cwd_value.strip() and harness != "antigravity"):
         return report_input_error("cwd must be a non-empty string")
     event_value = event_input.get("hook_event_name")
     if event_value not in SUPPORTED_EVENTS:
@@ -1528,7 +1533,7 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
     if event == "PreToolUse" and not grok:
         return 0
     cwd = cwd_value
-    root = git_root(cwd)
+    root = git_root(cwd) if cwd else None
     payload = (
         direction_payload(root)
         if root is not None
@@ -1541,7 +1546,7 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
     # Harnesses and repositories share the fallback cache directory and may reuse
     # session ids, so the record belongs to all three.
     session_key = (
-        json.dumps([harness, str(root or cwd), session_id])
+        json.dumps([harness, session_id] if harness == "antigravity" else [harness, str(root or cwd), session_id])
         if isinstance(session_id, str)
         else None
     )
@@ -1553,7 +1558,7 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
         current_sha = instructions["sha256"]
         start_sha = cached_value(session_key, "global_sha256")
         start_event = "PreToolUse" if grok else "SessionStart"
-        first_only = grok or harness == "opencode"
+        first_only = grok or harness in {"opencode", "antigravity"}
         if event == start_event and (start_sha is None or not first_only):
             try:
                 # Native instructions loaded before this hook may have been
@@ -1563,31 +1568,51 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
             except OSError:
                 start_sha = None
         instructions["action"] = session_action(start_sha, current_sha)
-    # OpenCode's plugin sends SessionStart on every request; Grok has no
-    # per-prompt route that reaches the model.
-    reminder_event = {"grok": None, "opencode": "SessionStart"}.get(harness, "UserPromptSubmit")
-    reminder = CONVERSATION_REMINDER if event == reminder_event else None
+        if harness == "antigravity" and start_sha == current_sha:
+            instructions["action"] = (
+                "The canonical rules have the same SHA-256 as at session start. "
+                "If Antigravity supplied only a pointer or a truncated rule, read "
+                "the canonical global/AGENTS.md in full before acting."
+            )
     current_fingerprint = fingerprint(payload)
-    # Grok discards SessionStart, UserPromptSubmit and SubagentStart output, so
-    # its session fingerprint belongs to the first PreToolUse that reaches the
-    # model. Every other harness keeps the prompt-boundary fingerprint.
-    delivering_event = "PreToolUse" if grok else "UserPromptSubmit"
-    recording_events = (
-        {"PreToolUse"} if grok else {"SessionStart", "UserPromptSubmit"}
-    )
-    if (
-        event == delivering_event
-        and session_key is not None
-        and cached_value(session_key, "fingerprint") == current_fingerprint
-    ):
-        if reminder is not None:
+    previous = cached_value(session_key, "fingerprint") if session_key else None
+    recording_events = {"PreToolUse"} if grok else {"SessionStart", "UserPromptSubmit"}
+    skip_unchanged = event == ("PreToolUse" if grok else "UserPromptSubmit")
+    delivery_position = {}
+    cache_warning = None
+    if harness == "antigravity":
+        skip_unchanged = event in recording_events
+        count = event_input.get("initial_step_count")
+        if session_key and type(count) is int and count >= 0:
+            # SessionStart has no trajectory length. The first PreInvocation
+            # bounds its two steps. Later deliveries know their starting index.
+            startup = cached_value(session_key, "startup_end")
+            latest = cached_value(session_key, "injected_at_step")
+            startup_end = int(startup) if startup and startup.isdecimal() else None
+            if previous is None or count < (startup_end if startup_end is not None else 2):
+                event = "SessionStart"  # Restore the reminder and operations pointer too.
+                delivery_position["startup_end"] = str(count + 2)
+                skip_unchanged = False
+            elif startup_end is None:
+                try:
+                    write_cached(session_key, "startup_end", str(count))
+                except OSError:
+                    cache_warning = "AgentsMD could not save the startup trajectory position."
+            if latest and latest.isdecimal() and count <= int(latest):
+                skip_unchanged = False
+            delivery_position["injected_at_step"] = str(count)
+    # OpenCode repeats SessionStart. Antigravity retains its startup reminder.
+    reminder_event = {"grok": None, "opencode": "SessionStart",
+                      "antigravity": "SessionStart"}.get(harness, "UserPromptSubmit")
+    reminder = CONVERSATION_REMINDER if event == reminder_event else None
+    if skip_unchanged and previous == current_fingerprint and cache_warning is None:
+        if reminder is not None and harness != "antigravity":
             json.dump({"hookSpecificOutput": {"hookEventName": event, "additionalContext": reminder}},
                       sys.stdout, ensure_ascii=False, separators=(",", ":"))
         return 0
-    cache_warning = None
     if event in recording_events and session_key is not None:
         try:
-            write_cached(session_key, "fingerprint", current_fingerprint)
+            write_cached(session_key, "fingerprint", current_fingerprint, **delivery_position)
         except OSError:
             cache_warning = (
                 "AgentsMD Project Direction loaded, but its cache state was "
@@ -1607,7 +1632,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     selected_harness = args.harness or os.environ.get("AGENTSMD_HOST")
     if selected_harness is not None and selected_harness not in HARNESSES:
-        parser.error("AGENTSMD_HOST must be codex, grok, opencode, claude, or muse")
+        parser.error("AGENTSMD_HOST must be one of " + ", ".join(HARNESSES))
     # Explicit selection always wins. Otherwise Grok's own hook variable names
     # the harness, so its canonical source and preferences resolve under GROK_HOME
     # instead of the Codex default.

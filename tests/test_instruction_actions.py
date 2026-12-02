@@ -18,7 +18,7 @@ CHANGED = ("The global rules changed since this session started. Read the curren
            "canonical global/AGENTS.md in full before acting.")
 REREAD = ("The global rules in context are unverified. Read the current canonical "
           "global/AGENTS.md in full before acting and report this status.")
-HOST_VARIABLES = ("AGENTSMD_HOST", "CODEX_HOME", "GROK_HOME", "CLAUDE_CONFIG_DIR",
+HOST_VARIABLES = ("AGENTSMD_HOST", "GEMINI_HOME", "CODEX_HOME", "GROK_HOME", "CLAUDE_CONFIG_DIR",
                   "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", "PLUGIN_DATA",
                   "CLAUDE_PLUGIN_DATA", "GROK_PLUGIN_DATA", "GROK_HOOK_NAME")
 
@@ -145,9 +145,13 @@ class InstructionActionTests(unittest.TestCase):
                                 host, ("SessionStart", "SubagentStart"))
             session = f"{host}-session"
             with self.subTest(host=host, state="unchanged"):
-                self.assertEqual(self.hook(host, start, session), UNCHANGED)
+                action = self.hook(host, start, session)
+                if host == "antigravity":
+                    self.assertIn("read the canonical global/AGENTS.md in full", action)
+                else:
+                    self.assertEqual(action, UNCHANGED)
                 if host != "grok":
-                    self.assertEqual(self.hook(host, later, session), UNCHANGED)
+                    self.assertEqual(self.hook(host, later, session), action)
                 if host in ("claude", "codex", "muse"):
                     # A real SessionStart (resume, clear, compact) reloads and re-records.
                     self.source.write_text(f"# Reloaded for {host}\n")

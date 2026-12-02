@@ -40,9 +40,7 @@ def back_up(target: Path, backup_dir: Path) -> Path:
     backup = next_backup_path(target, backup_dir)
     if target.is_symlink():
         link_target = Path(os.readlink(target))
-        linked_path = absolute(
-            link_target if link_target.is_absolute() else target.parent / link_target
-        )
+        linked_path = target.parent / link_target
         backup.symlink_to(linked_path.resolve(strict=False))
     elif target.is_file():
         shutil.copy2(target, backup)
@@ -194,6 +192,11 @@ def parser() -> argparse.ArgumentParser:
         type=absolute,
         help="Directory for the preserved previous target.",
     )
+    uninstall_command = subcommands.add_parser(
+        "uninstall", help="Remove only a direct instruction link to the supplied source."
+    )
+    uninstall_command.add_argument("--source", type=absolute, required=True)
+    uninstall_command.add_argument("--harness", "--host", choices=HARNESSES, default="codex")
     return command
 
 
@@ -207,6 +210,16 @@ def main() -> int:
                 "message": ("Custom XDG_CONFIG_HOME is unsupported for muse until Muse "
                             "hook environment propagation is proven; unset it before installing."),
             }, 2)
+        if arguments.command == "uninstall":
+            target = default_target(arguments.harness)
+            source, error = validate_source(arguments.source)
+            if error:
+                return emit(error, 2)
+            if (target_is_in_cache(target) or not target.is_symlink()
+                    or Path(os.readlink(target)) != source or target.resolve(strict=True) != source):
+                return emit({"error": "not-owned-link", "target": str(target)}, 2)
+            target.unlink()
+            return emit({"action": "uninstalled", "target": str(target)}, 0)
         arguments.target = arguments.target or default_target(arguments.harness)
         if arguments.command == "inspect":
             if arguments.source:

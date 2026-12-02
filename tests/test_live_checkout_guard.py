@@ -233,6 +233,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                 old_sha = instructions.digest(self.clone / "global/AGENTS.md")
                 env = dict(self.env, AGENTSMD_HOST=host,
                            CODEX_HOME=str(self.root / "codex"),
+                           GEMINI_HOME=str(self.root / "gemini"),
                            GROK_HOME=str(self.root / "grok"),
                            CLAUDE_CONFIG_DIR=str(self.root / "claude"),
                            OPENCODE_CONFIG_DIR=str(self.root / "opencode"),
@@ -242,6 +243,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                 target = {"codex": self.target, "grok": self.root / "grok/AGENTS.md",
                           "claude": self.root / "claude/CLAUDE.md",
                           "opencode": self.root / "opencode/AGENTS.md",
+                          "antigravity": self.root / "gemini/AGENTS.md",
                           "muse": self.root / "xdg/muse/AGENTS.md"}[host]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if not target.exists():

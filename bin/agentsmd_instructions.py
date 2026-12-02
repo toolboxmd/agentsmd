@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 def absolute(path: str | Path) -> Path:
-    return Path(os.path.abspath(os.path.expanduser(str(path))))
+    # Keep ".." until filesystem resolution has followed intermediate symlinks.
+    return Path(path).expanduser().absolute()
 
 
-HARNESSES = ("codex", "grok", "opencode", "claude", "muse")
+HARNESSES = ("codex", "grok", "opencode", "claude", "muse", "antigravity")
 
 
 def default_target(harness: str = "codex") -> Path:
@@ -28,6 +29,8 @@ def default_target(harness: str = "codex") -> Path:
             raise ValueError("XDG_CONFIG_HOME must be absolute")
         return (absolute(custom) if custom else
                 (Path(xdg) if xdg else Path.home() / ".config") / "opencode") / "AGENTS.md"
+    if harness == "antigravity":
+        return absolute(os.environ.get("GEMINI_HOME") or Path.home() / ".gemini") / "AGENTS.md"
     if harness == "muse":
         xdg = os.environ.get("XDG_CONFIG_HOME")
         if xdg and not Path(xdg).is_absolute():
@@ -38,6 +41,11 @@ def default_target(harness: str = "codex") -> Path:
 
 def is_cache_path(path: Path) -> bool:
     parts = path.parts
+    # Antigravity replaces installed plugin contents on update.
+    for profile in (Path.home() / ".gemini", default_target("antigravity").parent):
+        cache = profile / "config/plugins"
+        if path.is_relative_to(cache) or path.is_relative_to(cache.resolve()):
+            return True
     return any(
         parts[index : index + 2] == ("plugins", "cache")
         for index in range(len(parts) - 1)
@@ -74,7 +82,7 @@ def inspect_target(target: Path, source: Path | None = None) -> dict[str, Any]:
 
     link_target = os.readlink(target)
     linked = Path(link_target)
-    linked_path = absolute(linked if linked.is_absolute() else target.parent / linked)
+    linked_path = target.parent / linked
     resolved = linked_path.resolve(strict=False)
     report.update(
         {
