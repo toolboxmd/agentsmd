@@ -89,7 +89,6 @@ class PluginPackagingTests(unittest.TestCase):
                     "codex": ".codex-plugin/plugin.json",
                     "claude-code": ".claude-plugin/plugin.json",
                     "grok-build": ".grok-plugin/plugin.json",
-                    "antigravity": "bin/agentsmd-antigravity",
                     "musecode": ".muse-plugin/plugin.json",
                 },
                 "skills": PROJECT_RECORD_SKILLS,
@@ -156,6 +155,25 @@ class PluginPackagingTests(unittest.TestCase):
         for relative in referenced:
             with self.subTest(relative=relative):
                 self.assertTrue((ROOT / relative).is_file())
+
+    def test_project_record_delivery_paths_are_matching_plugin_manifests(
+        self,
+    ) -> None:
+        # Marketplace ingestion reads every delivery path as a JSON object
+        # whose name and version match the Project Record id and VERSION.
+        record = json.loads((ROOT / ".toolboxmd/project.json").read_text())
+        delivery = record["factSources"]["delivery"]
+        self.assertTrue(delivery)
+        for host, relative in delivery.items():
+            with self.subTest(host=host, relative=relative):
+                text = (ROOT / relative).read_text(encoding="utf-8")
+                try:
+                    manifest = json.loads(text)
+                except json.JSONDecodeError as error:
+                    self.fail(f"malformed JSON in {relative}: {error}")
+                self.assertIsInstance(manifest, dict)
+                self.assertEqual(manifest.get("name"), record["id"])
+                self.assertEqual(manifest.get("version"), VERSION)
 
     def test_project_direction_hooks_cover_supported_reload_boundaries(self) -> None:
         hook_config = json.loads((ROOT / "hooks/hooks.json").read_text())

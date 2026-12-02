@@ -9,8 +9,7 @@
       "codex": ".codex-plugin/plugin.json",
       "claude-code": ".claude-plugin/plugin.json",
       "grok-build": ".grok-plugin/plugin.json",
-      "musecode": ".muse-plugin/plugin.json",
-      "antigravity": "bin/agentsmd-antigravity"
+      "musecode": ".muse-plugin/plugin.json"
     },
     "skills": [
       "skills/operations/SKILL.md"

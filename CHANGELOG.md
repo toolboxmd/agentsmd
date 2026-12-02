@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.1] - 2026-12-02
+
+### Changed
+
+- Drop the non-manifest Antigravity delivery path from the Project Record so Marketplace ingestion accepts the release (#302)
+
 ## [17.11.0] - 2026-12-02
 
 ### Added
