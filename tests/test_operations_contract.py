@@ -267,7 +267,8 @@ class OperationsContractTests(unittest.TestCase):
     def test_final_approval_separates_internal_and_intended_base_authority(self):
         core = words(ROOT / "global/AGENTS.md")
         self.assertIn("Use one final approval PR per outcome; decompose through reviewed component PRs", core)
-        self.assertIn("Final PR merges require human approval for the task and intended base", core)
+        self.assertIn("Follow the project's own `AGENTS.md` when it grants agents merge authority", core)
+        self.assertIn("otherwise final PR merges require human approval for the task and intended base", core)
         orchestration = words(SKILL.parent / "references/orchestration.md")
         for clause in (
             "integration branch from the intended base",

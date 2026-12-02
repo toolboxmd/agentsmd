@@ -16,7 +16,7 @@ exemption, as defined in [delivery](delivery.md).
 
 The final PR targets the intended base with cumulative diff, component map,
 outcome acceptance, combined proof, and independent exact-candidate review.
-Component checks alone are insufficient. Apply existing merge approval under
+Component checks alone are insufficient. Apply merge authority under
 the core's Authority and continuation contract;
 [delivery](delivery.md) owns the single version transition. Component Issues stay
 open with integration evidence; only the final PR carries closing linkage.
