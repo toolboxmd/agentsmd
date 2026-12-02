@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Manage the global Antigravity hook group and operations Skill."""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shlex
+import stat
+import sys
+import tempfile
+
+from agentsmd_instructions import default_target, is_cache_path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills/operations"
+GROUP = "agentsmd"
+
+
+def global_group():
+    # Keep one native registration. A global hook can run from any directory.
+    group = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))[GROUP]
+    script = str(ROOT / "hooks/antigravity/adapter.py")
+    if os.name == "nt":
+        if "%" in script or "!" in script:
+            raise ValueError("cmd.exe can expand % and ! in a hook path. Use a stable clone without them.")
+        quoted = f'"{script}"'
+    else:
+        quoted = shlex.quote(script)
+    for event, handlers in group.items():
+        for handler in handlers:
+            for hook in handler.get("hooks", [handler]):
+                hook["command"] = f"python3 {quoted} {event}"
+    return group
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key in hooks.json; file preserved")
+        result[key] = value
+    return result
+
+
+def read_config(path):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"expected a regular file at {path}; existing entry preserved")
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None, {}
+    def invalid_number(token):
+        raise ValueError(f"invalid JSON number {token}; hooks.json preserved")
+
+    doc = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object,
+                     parse_constant=invalid_number)
+    if not isinstance(doc, dict):
+        raise ValueError("hooks.json must contain a JSON object; file preserved")
+    return raw, doc
+
+
+def edited_config(original, group):
+    # The caller validated the complete object and ownership. Splice only our
+    # member, keeping other hooks' exact strings, numbers, whitespace and order.
+    text = original.decode("utf-8") if original else "{}\n"
+    opening = text.index("{") + 1
+    decoder = json.JSONDecoder()
+
+    def skip_space(index):
+        while text[index] in " \t\n\r":
+            index += 1
+        return index
+
+    if group is not None:
+        member = json.dumps({GROUP: group}, ensure_ascii=False, indent=2)[1:-1].rstrip()
+        comma = "" if text[skip_space(opening)] == "}" else ","
+        return (text[:opening] + member + comma + text[opening:]).encode()
+
+    before = opening
+    while True:
+        key, index = decoder.raw_decode(text, skip_space(before))
+        value = skip_space(skip_space(index) + 1)  # colon, then the value
+        _, end = decoder.raw_decode(text, value)
+        separator = skip_space(end)
+        if key == GROUP:
+            if text[separator] == ",":
+                return (text[:before] + text[separator + 1:]).encode()
+            # Last member: consume its preceding comma if it had a sibling.
+            start = before - 1 if before > opening else opening
+            return (text[:start] + text[end:]).encode()
+        before = separator + 1
+
+
+def write_config(path, original, group):
+    data = edited_config(original, group)
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        if original is not None:
+            tmp.chmod(stat.S_IMODE(path.stat().st_mode))
+        if read_config(path)[0] != original:
+            raise ValueError("hooks.json changed during the operation; retry with the new contents")
+        if original is None:
+            os.link(tmp, path)  # Another writer creating the file wins.
+        else:
+            os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def config_lock(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        # The kernel deletes the exclusively created file even on process exit.
+        fd = os.open(directory / ".agentsmd-hooks.lock",
+                     os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_TEMPORARY)
+    else:
+        import fcntl
+        fd = os.open(directory, os.O_RDONLY)
+    try:
+        if os.name != "nt":
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def skill_status(link):
+    if not os.path.lexists(link):
+        return "absent"
+    if link.is_symlink() and Path(os.readlink(link)) == SKILL and link.resolve() == SKILL:
+        return "owned"
+    return "foreign"
+
+
+def hook_status(doc, group):
+    if GROUP not in doc:
+        return "absent"
+    return "owned" if doc[GROUP] == group else "foreign"
+
+
+def manage(action, directory):
+    path = directory / "hooks.json"
+    link = directory / "skills/operations"
+    if is_cache_path(ROOT) or any(is_cache_path(p.parent.resolve()) for p in (path, link)):
+        raise ValueError("install the global hooks from a stable release outside plugin caches")
+    group = global_group()
+    raw, doc = read_config(path)
+    hook = hook_status(doc, group)
+    skill = skill_status(link)
+    report = {"config": str(path), "hooks": hook, "skill": skill, "skillPath": str(link)}
+    if action == "inspect":
+        return report, 0 if hook == skill == "owned" else 2
+    if action == "install":
+        if "foreign" in (hook, skill):
+            return {**report, "error": "existing entry differs; preserved"}, 2
+        if not (SKILL / "SKILL.md").is_file() or not (ROOT / "hooks/antigravity/adapter.py").is_file():
+            raise ValueError("incomplete AgentsMD release")
+        # A partial install is safe to retry. Check both ownerships first.
+        if skill == "absent":
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(SKILL, target_is_directory=True)
+        if hook == "absent":
+            write_config(path, raw, group)
+    else:
+        if hook == "owned":
+            write_config(path, raw, None)
+        if skill == "owned" and skill_status(link) == "owned":
+            link.unlink()
+    _, after = read_config(path)
+    report["hooks"] = hook_status(after, group)
+    report["skill"] = skill_status(link)
+    wanted = "owned" if action == "install" else "absent"
+    return report, 0 if report["hooks"] == report["skill"] == wanted else 2
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("install", "inspect", "uninstall"))
+    action = parser.parse_args().action
+    directory = default_target("antigravity").parent / "config"
+    try:
+        if action == "inspect" or (action == "uninstall" and not directory.exists()):
+            report, code = manage(action, directory)
+        else:
+            with config_lock(directory):
+                report, code = manage(action, directory)
+    except (OSError, ValueError, RuntimeError) as error:
+        report, code = {"error": str(error)}, 2
+    print(json.dumps(report, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

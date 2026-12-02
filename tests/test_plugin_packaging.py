@@ -89,6 +89,7 @@ class PluginPackagingTests(unittest.TestCase):
                     "codex": ".codex-plugin/plugin.json",
                     "claude-code": ".claude-plugin/plugin.json",
                     "grok-build": ".grok-plugin/plugin.json",
+                    "antigravity": "bin/agentsmd-antigravity",
                     "musecode": ".muse-plugin/plugin.json",
                 },
                 "skills": PROJECT_RECORD_SKILLS,
@@ -99,6 +100,7 @@ class PluginPackagingTests(unittest.TestCase):
                     "docs/adr/0001-persistent-host-automation.md",
                     "docs/opencode.md",
                     "docs/musecode.md",
+                    "docs/antigravity.md",
                     "skills/operations/references/scoped-proof.md",
                     "skills/operations/procedures/project-direction/references/context.md",
                 ],
@@ -143,6 +145,7 @@ class PluginPackagingTests(unittest.TestCase):
                     "tests/test_operations_contract.py",
                     "tests/test_pstack_packaging.py",
                     "tests/test_muse.py",
+                    "tests/test_antigravity.py",
                 ],
             },
         )
@@ -350,6 +353,7 @@ class PluginPackagingTests(unittest.TestCase):
             "codex": json.loads((ROOT / ".codex-plugin/plugin.json").read_text()),
             "claude": json.loads((ROOT / ".claude-plugin/plugin.json").read_text()),
             "grok": json.loads((ROOT / ".grok-plugin/plugin.json").read_text()),
+            "antigravity": json.loads((ROOT / ".antigravity-plugin/plugin.json").read_text()),
             "muse": json.loads((ROOT / ".muse-plugin/plugin.json").read_text()),
         }
         for label, manifest in manifests.items():

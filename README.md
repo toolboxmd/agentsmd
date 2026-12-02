@@ -1,7 +1,7 @@
 # agentsmd
 
 AgentsMD is a portable operating contract for coding agents. It gives Codex,
-Claude Code, Grok Build, OpenCode and Muse the same working rules, the same
+Claude Code, Grok Build, OpenCode, Muse and Antigravity CLI the same working rules, the same
 operations Skill, and the same view of what each project is for:
 
 - `global/AGENTS.md`: the global contract every session loads as its native
@@ -29,7 +29,7 @@ AgentsMD has three parts, and each harness needs all three:
 
 1. A stable clone of this repository, which holds the global contract and your
    private preferences.
-2. The harness's plugin (or, on OpenCode, owned Skill and plugin links).
+2. The harness's hooks and operations Skill, installed as a plugin or through the host's global configuration.
 3. A native global instruction link that points at the clone's
    `global/AGENTS.md`.
 
@@ -162,10 +162,17 @@ is `trusted_enabled`. [Muse setup](docs/musecode.md) lists the exact commands.
 The native plugin supplies `operations`; do not add shared-directory Skill links.
 Marketplace listing is pending separate authority.
 
+**Antigravity CLI**
+
+Run `"$AGENTSMD_DIR/bin/agentsmd-antigravity" install`. It adds an owned hook
+group to `~/.gemini/config/hooks.json` and links one global operations Skill.
+Chromeria chat needs [global hook inheritance](https://github.com/toolboxmd/chromeria/issues/1092). [Antigravity setup](docs/antigravity.md) covers
+inspection, removal and the optional standalone plugin.
+
 ### 3. Link the global instructions
 
 Run this for each harness you use, with `AGENTSMD_HOST` set to `codex`, `claude`,
-`grok`, `opencode`, or `muse`. `--host` remains a permanent alias for
+`grok`, `opencode`, `muse`, or `antigravity`. `--host` remains a permanent alias for
 `--harness`, because installed hooks pass it:
 
 ```sh
@@ -182,6 +189,7 @@ export AGENTSMD_HOST=codex
 | Claude Code | `~/.claude/CLAUDE.md` | `CLAUDE_CONFIG_DIR` |
 | Grok Build | `~/.grok/AGENTS.md` | `GROK_HOME` |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `OPENCODE_CONFIG_DIR`, otherwise `XDG_CONFIG_HOME/opencode` |
+| Antigravity CLI | `~/.gemini/AGENTS.md` | `GEMINI_HOME` |
 | Muse | `~/.config/muse/AGENTS.md` | Custom `XDG_CONFIG_HOME` is unsupported for install; [details](docs/musecode.md#instructions-and-skill-discovery) |
 
 Export the same configuration directory to the installer and to the harness;
@@ -229,6 +237,8 @@ Then check the harness itself:
   `agentsmd` plugin. Run inside a repository, it also shows
   `"projectTrusted": true` and lists the repository's `AGENTS.md`.
 - **OpenCode:** `opencode debug skill` lists `operations`.
+- **Antigravity CLI:** `agentsmd-antigravity inspect` reports owned hooks and
+  Skill. In the CLI, `/hooks` lists the three events and `/skills` lists one operations Skill.
 - **Muse:** `muse plugins inspect agentsmd --json` shows every hook’s
   `runtime_capabilities[].status` as `trusted_enabled`; `muse skills list --json`
   lists `plugin:agentsmd:operations`. A user-scope `operations` can coexist;
@@ -258,6 +268,7 @@ git checkout "$(git describe --tags --abbrev=0 origin/main)"
 | Claude Code | `claude plugin marketplace update toolboxmd`, then `claude plugin update agentsmd@toolboxmd` |
 | Grok Build | `grok plugin marketplace update`, then `grok plugin update agentsmd` |
 | OpenCode | none; the Skill and plugin links point into the clone |
+| Antigravity CLI | Update the stable clone, rerun the global installer, and repeat [inspection](docs/antigravity.md#update-and-uninstall). |
 | Muse | `muse plugins update agentsmd --json`; review and re-approve changed hooks |
 
 The global instruction links, the Grok hook file, and the OpenCode links all
@@ -297,6 +308,7 @@ healthy and carries your private preferences.
 | Claude Code | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | The loader emits nothing on `PreToolUse`; it runs only the Elon gate | Plugin hook (`hooks/hooks.json`), plus the `operations` pointer from `hooks/claude.json` at `SessionStart` | Explicit reading when the hook reports a problem; `UserPromptSubmit` and `SubagentStart` delivery was not separately exercised live |
 | Grok Build | `PreToolUse`, on the first tool call of a session | `SessionStart`, `UserPromptSubmit`, `SubagentStart`: Grok discards their output | Owned global hook file from `bin/agentsmd-grok-hook` | Explicit reading for the first response, before the first tool call |
 | OpenCode | Every session, appended to the system prompt | OpenCode has no such lifecycle events | Plugin `experimental.chat.system.transform` (1.x) or `session.hook("context")` (2.x), which also appends the `operations` pointer; `tool.execute.before` (1.x) or `tool.hook("execute.before")` (2.x) runs the Elon gate | Explicit reading when the plugin reports a problem |
+| Antigravity CLI | `SessionStart` and changed context at `PreInvocation` | `PreToolUse` runs only the Elon gate | Global hook steps persist in history | Subagent and post-compaction delivery unverified |
 | Muse | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | `PreToolUse` runs only the Elon gate | Native plugin wrappers, plus the operations pointer at `SessionStart` | PostCompact re-delivery unproven; live tool-call blocking pending Live Verification |
 
 `SessionStart` loads at startup, resume, clear, and compact on Codex and Claude
@@ -320,6 +332,7 @@ through the hook that already runs there:
 | --- | --- |
 | Claude Code, Codex | `UserPromptSubmit` from `hooks/hooks.json` |
 | Muse | The `UserPromptSubmit` wrapper |
+| Antigravity CLI | Once at `SessionStart`, retained in conversation history |
 | OpenCode | `experimental.chat.system.transform` (1.x) or `session.hook("context")` (2.x), as the last line of the loader context on every request |
 | Grok Build | Not supported. Grok discards the output of an allowing `UserPromptSubmit` hook, and `PreToolUse` fires on every tool call, which would repeat the reminder many times per turn |
 
@@ -511,6 +524,7 @@ validates it against `schemas/delivery-v1.schema.json`.
   owner, licence, and source of each retained method.
 - [`docs/opencode.md`](docs/opencode.md): OpenCode setup and the bounded run
   adapter.
+- [`docs/antigravity.md`](docs/antigravity.md): Antigravity CLI setup and verification limits.
 - [`docs/musecode.md`](docs/musecode.md): Muse native plugin setup, trust and parity limits.
 - [`CHANGELOG.md`](CHANGELOG.md): released changes.
 - [Model Router](https://github.com/toolboxmd/model-router): a separate plugin
