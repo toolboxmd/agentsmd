@@ -2,5 +2,5 @@
   "name": "agentsmd",
   "displayName": "AgentsMD",
   "description": "Load Project Direction, route tasks through the operations workflow Skill, and check Issue and pull request creation.",
-  "version": "17.11.1"
+  "version": "17.11.2"
 }

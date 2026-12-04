@@ -91,18 +91,6 @@ class NegativeResultGateTests(unittest.TestCase):
             "in full and apply its negative-result gate.",
             text,
         )
-        self.assertIn(
-            "When you file or find an Issue for work the user wants done,",
-            text,
-        )
-        self.assertIn(
-            "leave that turn with a real owner: "
-            "a running worker you started within your authority, or a named agent that has accepted the handoff, "
-            "message sent and acknowledged.",
-            text,
-        )
-        self.assertIn('"X will pick it up", with no handoff, is not an owner.', text)
-        self.assertIn("Name the owner in the report to the user.", text)
         self.assertNotIn("Pursue necessary in-scope work", text)
 
 
@@ -120,6 +108,22 @@ class IssueOwnerTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case["id"]):
                 self.assertEqual(leaves_with_owner(case), case["leaves_with_owner"])
+
+    def test_issue_disposition_owns_the_owner_rule(self) -> None:
+        """An agent reads this section before stopping on an Issue (toolboxmd/agentsmd#304)."""
+        text = words(ORCHESTRATION)
+        section = text.split("## Issue disposition ", 1)[1].split(" ## ", 1)[0]
+        for clause in (
+            "When you file or find an Issue for work the user wants done, or stop work on one,",
+            "leave that turn with a real owner: "
+            "a running worker you started within your authority, or a named agent that has accepted the handoff, "
+            "message sent and acknowledged.",
+            "An instruction to leave the Issue open does not forbid starting a worker.",
+            "Name the owner in the report to the user.",
+        ):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, section)
+        self.assertEqual(text.count("real owner"), 1)
 
 
 if __name__ == "__main__":

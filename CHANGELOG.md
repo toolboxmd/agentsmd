@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.2] - 2026-12-04
+
+### Changed
+
+- Issue disposition requires a real owner for wanted work that can proceed, instead of leaving it free to start (#304)
+
 ## [17.11.1] - 2026-12-02
 
 ### Changed
