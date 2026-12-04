@@ -118,6 +118,8 @@ class IssueOwnerTests(unittest.TestCase):
             "leave that turn with a real owner: "
             "a running worker you started within your authority, or a named agent that has accepted the handoff, "
             "message sent and acknowledged.",
+            '"X will pick it up" or "free to start", with no handoff, is not an owner.',
+            "A thread already working on the Issue, such as your parent, is an owner.",
             "An instruction to leave the Issue open does not forbid starting a worker.",
             "Name the owner in the report to the user.",
         ):

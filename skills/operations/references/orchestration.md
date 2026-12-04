@@ -65,11 +65,12 @@ When you file or find an Issue for work the user wants done, or stop work on
 one, continue any work that can proceed or leave that turn with a real owner: a
 running worker you started within your authority, or a named agent that has
 accepted the handoff, message sent and acknowledged. "X will pick it up" or
-"free to start", with no handoff, is not an owner. An instruction to leave the
-Issue open does not forbid starting a worker. Name the owner in the report to
-the user.
+"free to start", with no handoff, is not an owner. A thread already working on
+the Issue, such as your parent, is an owner. An instruction to leave the Issue
+open does not forbid starting a worker. Name the owner in the report to the user.
 
-If no work can proceed, record what prevents it before ending the turn:
+If no work can proceed, or you are not allowed to start it, record what prevents
+it before ending the turn:
 
 - When only the user can decide or act, apply `needs-user` and put the exact
   question or action in the Human summary's **So what**.
