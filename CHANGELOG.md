@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.12.0] - 2026-12-09
+
+### Added
+
+- Honor project merge authority
+
 ## [17.11.2] - 2026-12-04
 
 ### Changed
