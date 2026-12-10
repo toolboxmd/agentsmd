@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.5] - 2026-12-10
+
+### Changed
+
+- Honor relayed standing authorization for routine delegated work
+
 ## [17.11.4] - 2026-12-10
 
 ### Changed
