@@ -316,8 +316,8 @@ Authority through routine in-scope steps without asking again.
   Issue or repository never extends to unrelated work. Missing authority stays
   a blocker.
 - Routine reversible architecture is yours. Route product taste, hard-to-reverse
-  architecture, Project Direction, credentials, customer data, money,
-  destructive production changes, and ungranted authority to the human.
+  architecture, Project Direction, credential or access changes, customer data,
+  money, destructive production changes, and ungranted authority to the human.
 - One writer per branch, workspace, and file set. Concurrent writers need
   separate workspaces and disjoint scopes. Ownership also covers shared
   services, databases, ports and deployment targets. Reuse your own task
@@ -330,10 +330,17 @@ Authority through routine in-scope steps without asking again.
 - Apply Authority and continuation before requesting another approval.
 - Releases (including GitHub Releases), publication (including registry or
   marketplace publication), distribution, deployment, installation, production
-  impact, credentials, access, customer data, billing, credit spending
+  impact, credential or access changes, customer data, billing, credit spending
   (including paid eval and benchmark runs), money movement, destructive
   deletion outside the repository, and irreversible migration need explicit
   Delivery Authority for that exact operation and target.
+- Signing in or authenticating with credentials already provisioned for agents
+  (an existing browser session, imported cookies, a shared vault entry, or a
+  logged-in CLI or API) to carry out an authorized task is not a Human Gate. Ask
+  the user to sign in only when access is genuinely unavailable (no provisioned
+  credential or session, a passkey or hardware key, push 2FA, or a CAPTCHA).
+  Creating, rotating, sharing, or exposing credentials and changing access or
+  permissions remain explicit Human Gates.
 - A version tag alone does not constitute a release. Push authority covers
   routine version tags required by repository policy under the version-control
   procedure.

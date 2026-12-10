@@ -323,6 +323,32 @@ class OperationsContractTests(unittest.TestCase):
         gates = words(ROOT / "global/AGENTS.md").split("## Human gates", 1)[1].split(" ## ", 1)[0]
         self.assertIn("credit spending (including paid eval and benchmark runs)", gates)
 
+    def test_provisioned_login_is_not_a_human_gate(self):
+        # Issue #306: bare "credentials, access" in Human gates and Authority
+        # caused agents to stop and ask the user to sign in even when
+        # credentials were already provisioned for agents.
+        global_agents = words(ROOT / "global/AGENTS.md")
+        authority = global_agents.split("## Authority and continuation", 1)[1].split(" ## ", 1)[0]
+        gates = global_agents.split("## Human gates", 1)[1].split(" ## ", 1)[0]
+
+        self.assertNotIn("production impact, credentials, access,", gates)
+        self.assertIn("credential or access changes", gates)
+        self.assertIn("credential or access changes", authority)
+        self.assertNotIn("Project Direction, credentials,", authority)
+
+        for clause in (
+            "Signing in or authenticating with credentials already provisioned for agents",
+            "is not a Human Gate",
+            "Ask the user to sign in only when access is genuinely unavailable",
+            "Creating, rotating, sharing, or exposing credentials and changing access or permissions remain explicit Human Gates",
+        ):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, gates)
+
+        for machine_specific in ("rbw", "preview_fill_credential"):
+            with self.subTest(machine_specific=machine_specific):
+                self.assertNotIn(machine_specific, global_agents)
+
     def test_review_verdict_is_a_commit_status_on_the_exact_head(self):
         verification = words(SKILL.parent / "references/verification.md")
         for clause in (

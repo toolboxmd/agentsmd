@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.3] - 2026-12-10
+
+### Changed
+
+- Clarify that signing in with provisioned agent credentials is not a Human Gate (#306)
+
 ## [17.11.2] - 2026-12-04
 
 ### Changed
