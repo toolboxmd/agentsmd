@@ -8,6 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.direction_block import REMINDER, parse_block
 
@@ -30,7 +31,7 @@ class SharedPreferencesTests(unittest.TestCase):
         self.project = self.root / 'unrelated'
         self.project.mkdir()
         self.env = {key: value for key, value in os.environ.items()
-                    if key not in {'AGENTSMD_HOST', 'CODEX_HOME', 'GROK_HOME', 'CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR',
+                    if key not in {'AGENTSMD_HOST', 'CODEX_HOME', 'GEMINI_HOME', 'GROK_HOME', 'GROK_HOOK_NAME', 'CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR',
                                    'XDG_CONFIG_HOME', 'PLUGIN_DATA', 'CLAUDE_PLUGIN_DATA', 'GROK_PLUGIN_DATA'}}
         self.env.update(HOME=str(self.home), AGENTSMD_PROJECT_DIRECTION_DATA=str(self.root / 'cache'))
 
@@ -55,6 +56,17 @@ class SharedPreferencesTests(unittest.TestCase):
         context = output['hookSpecificOutput']['additionalContext']
         # An unchanged prompt carries only the conversation reminder (#201).
         return None if context == REMINDER else parse_block(context)
+
+    def test_inherited_gemini_home_does_not_change_preference_source(self):
+        foreign = self.root / 'foreign'
+        foreign.mkdir()
+        (foreign / 'AGENTS.md').symlink_to(self.source)
+        with mock.patch.dict(os.environ, {'GEMINI_HOME': str(foreign)}):
+            isolated = SharedPreferencesTests()
+            isolated.setUp()
+            self.addCleanup(isolated.doCleanups)
+            isolated.install()
+            self.assertEqual(isolated.hook('SessionStart')['preferences']['path'], str(isolated.private))
 
     def test_native_targets_initialize_once_and_preserve_preferences(self):
         locations = {'codex': '.codex/AGENTS.md', 'grok': '.grok/AGENTS.md',
