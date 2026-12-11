@@ -471,6 +471,42 @@ class OperationsContractTests(unittest.TestCase):
         )
         self.assertIn("obtain one scoped user approval before any `settings mutation`", setup)
 
+    def test_review_blocking_bar_is_pasted_into_briefs_and_caps_same_area_patching(self):
+        # Issue #313: guidance in review-method.md alone did not stop speculative
+        # edge-case blocking rounds; reviewer briefs must carry the blocking bar
+        # verbatim and coordinators must stop patching after three blocking rounds
+        # in the same area.
+        verification = words(SKILL.parent / "references/verification.md")
+        orchestration = words(SKILL.parent / "references/orchestration.md")
+        review_index = words(SKILL.parent / "procedures/code-review/index.md")
+        review_method = words(SKILL.parent / "procedures/code-review/references/review-method.md")
+
+        for doc_name, text in (
+            ("verification.md", verification),
+            ("orchestration.md", orchestration),
+            ("code-review/index.md", review_index),
+            ("review-method.md", review_method),
+        ):
+            with self.subTest(document=doc_name):
+                self.assertIn("breaks an acceptance criterion, loses data, or opens a security hole on a reachable path", text)
+                self.assertIn("`blocking`", text)
+                self.assertIn("`note`", text)
+                self.assertIn("diff has grown far past what the Issue needs", text)
+
+        for doc_name, text in (
+            ("verification.md", verification),
+            ("orchestration.md", orchestration),
+        ):
+            with self.subTest(brief_owner=doc_name):
+                self.assertRegex(text, r"[Pp]aste.*blocking bar.*verbatim")
+                self.assertIn("three consecutive review rounds", text)
+                self.assertRegex(text, r"split that part into its own Issue or redesign it.*report to the user")
+                self.assertRegex(text, r"(?:[Ff]ile.*`note`.*drop|[Ff]ile or drop `note`).*same PR by default")
+
+        self.assertIn("three consecutive review rounds", review_method)
+        self.assertRegex(review_method, r"split that part into its own Issue or redesign it.*report to the user")
+        self.assertRegex(review_method, r"[Ff]ile `note` findings as follow-up Issues or drop them; do not fix them in the same PR by default")
+
     def test_moved_procedures_have_one_owner(self):
         markers = {
             "finalization": 'Begin only after review',
