@@ -323,7 +323,9 @@ block, or alone when the block is unchanged:
 
 > Reply rules: result first, at most three sentences unless asked or a risk
 > needs more. Apply the Elon method in your reasoning before any design
-> recommendation; don't paste the record into chat.
+> recommendation; don't paste the record into chat. Before writing unverified,
+> probably, not checked, or I don't know about something you can check within
+> reach and authority, check it first.
 
 The text lives once, in `bin/project-direction`, and reaches each harness
 through the hook that already runs there:

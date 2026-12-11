@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.6] - 2026-12-11
+
+### Changed
+
+- Remind agents on every prompt to check facts within reach and authority before writing unverified, probably, not checked, or I don't know (#201).
+
 ## [17.11.5] - 2026-12-10
 
 ### Changed

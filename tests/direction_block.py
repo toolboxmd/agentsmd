@@ -10,7 +10,9 @@ BLOCK_END = "<<<END_AGENTSMD_PROJECT_DIRECTION_V1>>>"
 REMINDER = (
     "Reply rules: result first, at most three sentences unless asked or a risk "
     "needs more. Apply the Elon method in your reasoning before any design "
-    "recommendation; don't paste the record into chat."
+    "recommendation; don't paste the record into chat. Before writing "
+    "unverified, probably, not checked, or I don't know about something you "
+    "can check within reach and authority, check it first."
 )
 
 
