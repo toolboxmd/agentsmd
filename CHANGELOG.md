@@ -7,7 +7,7 @@ SemVer and identify one user-consumable repository state.
 
 ### Changed
 
-- Remind agents on every prompt to check facts within reach and authority before writing unverified, probably, not checked, or I don't know (#201).
+- Update the conversation reminder to tell agents to check facts within reach and authority before writing unverified, probably, not checked, or I don't know (#201).
 
 ## [17.11.5] - 2026-12-10
 
