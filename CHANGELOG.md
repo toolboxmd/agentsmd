@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.7] - 2026-12-11
+
+### Changed
+
+- Require blocking-vs-note bar in reviewer briefs and stop same-area patching after three blocking rounds (#313)
+
 ## [17.11.6] - 2026-12-11
 
 ### Changed
