@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.8] - 2026-12-13
+
+### Changed
+
+- Require a trigger from the system's real use before adding defenses or blocking a review (#315)
+
 ## [17.11.7] - 2026-12-11
 
 ### Changed

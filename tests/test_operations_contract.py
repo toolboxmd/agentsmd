@@ -507,6 +507,32 @@ class OperationsContractTests(unittest.TestCase):
         self.assertRegex(review_method, r"split that part into its own Issue or redesign it.*report to the user")
         self.assertRegex(review_method, r"[Ff]ile `note` findings as follow-up Issues or drop them; do not fix them in the same PR by default")
 
+    def test_defenses_and_blocking_findings_need_a_trigger_from_real_use(self):
+        # Issue #315: implementers added, and reviewers blocked on, defenses for
+        # millisecond races and multi-user collisions in a single-user tool. A
+        # defense or a blocking finding needs a trigger the system's real users,
+        # deployment, and data sources can produce; real safety classes stay.
+        real_use = "the system's real users, deployment, and data sources"
+        design = words(ROOT / "global/AGENTS.md").split("### Software design", 1)[1].split(" ## ", 1)[0]
+        self.assertIn(f"Defend only against failures {real_use} can cause", design)
+        self.assertIn("observed failure or a named plausible trigger", design)
+        self.assertIn("data the system itself wrote", design)
+        self.assertIn("Money, data loss, security, external services, and crashes keep full handling", design)
+
+        for doc_name in (
+            "references/verification.md",
+            "references/orchestration.md",
+            "procedures/code-review/index.md",
+            "procedures/code-review/references/review-method.md",
+        ):
+            with self.subTest(document=doc_name):
+                text = words(SKILL.parent / doc_name)
+                self.assertIn(f"named reaching input or event that {real_use} can produce", text)
+
+        for doc_name in ("references/verification.md", "procedures/code-review/references/review-method.md"):
+            with self.subTest(note_example=doc_name):
+                self.assertIn("millisecond race or a multi-user collision in a single-user tool", words(SKILL.parent / doc_name))
+
     def test_moved_procedures_have_one_owner(self):
         markers = {
             "finalization": 'Begin only after review',
