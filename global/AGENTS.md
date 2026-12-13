@@ -213,6 +213,12 @@ research, or business tasks.
   views.
 - Parse untrusted input at the boundary into a validated value or a specific
   error. Never hide failures behind a broad fallback that reports success.
+- Defend only against failures the system's real users, deployment, and data
+  sources can cause, shown by an observed failure or a named plausible trigger.
+  Add no locking, re-validation, or fallback for implausible timing,
+  concurrency the deployment never has, attackers outside its threat model, or
+  data the system itself wrote. Money, data loss, security, external services,
+  and crashes keep full handling wherever such a trigger exists.
 - Before changing a system, map its consumers and define what must stay
   equivalent. Migrate to one target and remove the old path when compatibility
   allows.
