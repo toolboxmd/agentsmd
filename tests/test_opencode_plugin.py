@@ -118,13 +118,14 @@ class OpenCodePluginTests(unittest.TestCase):
         }
         (self.base / "home").mkdir()
 
-    def git(self, *arguments: str) -> None:
-        subprocess.run(
+    def git(self, *arguments: str) -> str:
+        result = subprocess.run(
             ["git", "-C", str(self.repository), *arguments],
             check=True,
             capture_output=True,
             text=True,
         )
+        return result.stdout.strip()
 
     def transform(self, directory: Path, module: Path = PLUGIN, calls: int = 1, api: str = "v1"):
         result = subprocess.run(
@@ -138,14 +139,14 @@ class OpenCodePluginTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout), result.stderr
 
-    def loaded_context(self, directory: Path) -> str:
+    def loaded_context(self, directory: Path, session_id: str = "ses_fixture") -> str:
         result = subprocess.run(
             [str(LOADER), "hook", "--host", "opencode"],
             input=json.dumps(
                 {
                     "hook_event_name": "SessionStart",
                     "cwd": str(directory),
-                    "session_id": "ses_fixture",
+                    "session_id": session_id,
                 }
             ),
             capture_output=True,
@@ -273,6 +274,107 @@ class OpenCodePluginTests(unittest.TestCase):
                 self.assertEqual(len(lines), 2, stderr)
                 self.assertIn("status 3", lines[0])
                 self.assertIn("operations pointer was not loaded", lines[1])
+
+    def test_one_session_keeps_the_same_system_bytes_across_a_commit(self) -> None:
+        # A process-global freeze would also pin a second session to the first
+        # payload. A fresh loader call after the commit is the independent oracle.
+        for api in APIS:
+            with self.subTest(api=api):
+                self.check_stable_session(api)
+
+    def check_stable_session(self, api: str) -> None:
+        before = self.git("rev-parse", "HEAD")
+        process, ask = self.session_plugin(api)
+        try:
+            first = ask("ses_before")
+            note = self.repository / f"note-{api}.txt"
+            note.write_text("mid-session\n", encoding="utf-8")
+            self.git("add", note.name)
+            self.git("commit", "--quiet", "-m", f"Mid-session commit {api}")
+            after = self.git("rev-parse", "HEAD")
+            second = ask("ses_before")
+            other = ask("ses_after")
+        finally:
+            if process.stdin is not None:
+                process.stdin.close()
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+            if process.stdout is not None:
+                process.stdout.close()
+            if process.stderr is not None:
+                process.stderr.close()
+        self.assertNotEqual(before, after)
+        self.assertEqual(second, first)
+        self.assertEqual(json.loads(first[0].splitlines()[1])["git"]["head"]["sha"], before)
+        fresh = [
+            self.loaded_context(self.repository, "ses_after"),
+            self.routing_context(),
+        ]
+        self.assertEqual(other, fresh)
+        self.assertEqual(json.loads(other[0].splitlines()[1])["git"]["head"]["sha"], after)
+        self.assertNotEqual(other[0], first[0])
+
+    def session_plugin(self, api: str):
+        driver = self.base / f"stable-{api}.mjs"
+        driver.write_text(
+            "import { writeSync } from 'node:fs';\n"
+            "import { pathToFileURL } from 'node:url';\n"
+            "import { createInterface } from 'node:readline';\n"
+            "const [modulePath, directory, api] = process.argv.slice(2);\n"
+            "const plugin = (await import(pathToFileURL(modulePath).href)).default;\n"
+            "let invoke;\n"
+            "if (api === 'v2') {\n"
+            "  const registered = {};\n"
+            "  const hook = (domain) => async (name, callback) => {\n"
+            "    registered[domain + '.' + name] = callback;\n"
+            "    return { dispose: async () => {} };\n"
+            "  };\n"
+            "  await plugin.setup({\n"
+            "    location: { directory, project: { directory } },\n"
+            "    session: { hook: hook('session') },\n"
+            "    tool: { hook: hook('tool') },\n"
+            "  });\n"
+            "  invoke = async (sessionID) => {\n"
+            "    const request = { sessionID, system: [{ type: 'text', text: 'host' }], messages: [] };\n"
+            "    await registered['session.context'](request);\n"
+            "    return request.system.slice(1).map((part) => part.text);\n"
+            "  };\n"
+            "} else {\n"
+            "  const hooks = await plugin.server({ directory, worktree: directory });\n"
+            "  invoke = async (sessionID) => {\n"
+            "    const output = { system: [] };\n"
+            "    await hooks['experimental.chat.system.transform'](\n"
+            "      { sessionID, model: { id: 'fixture' } }, output);\n"
+            "    return output.system;\n"
+            "  };\n"
+            "}\n"
+            "const lines = createInterface({ input: process.stdin });\n"
+            "for await (const line of lines) {\n"
+            "  const sessionID = line.trim();\n"
+            "  if (!sessionID) continue;\n"
+            "  writeSync(1, JSON.stringify(await invoke(sessionID)) + '\\n');\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        process = subprocess.Popen(
+            [NODE, "--no-warnings", str(driver), str(PLUGIN), str(self.repository), api],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self.environment,
+        )
+
+        def ask(session_id: str) -> list[str]:
+            assert process.stdin is not None and process.stdout is not None
+            process.stdin.write(session_id + "\n")
+            process.stdin.flush()
+            line = process.stdout.readline()
+            self.assertTrue(line, process.stderr.read() if process.poll() is not None else "plugin returned no system text")
+            return json.loads(line)
+
+        return process, ask
 
 
 if __name__ == "__main__":

@@ -4,7 +4,10 @@
  * The plugin transports the canonical loader's payload without adding policy.
  * It runs `bin/project-direction hook --host opencode` beside this file with a
  * synthetic SessionStart input and appends the emitted context to the system
- * prompt. Any failure leaves the system prompt unchanged and logs one line.
+ * prompt. The first successful payload for a session id is reused byte for
+ * byte on later model calls in this process, so a commit cannot change the
+ * system text. Any failure leaves the system prompt unchanged and logs one
+ * line, and a later call may still deliver the first success.
  * It also appends the pointer to the operations Skill from
  * `bin/operations-routing`, because OpenCode does not always load it on its own.
  *
@@ -30,6 +33,11 @@ const ROUTING = ["bin", "operations-routing"];
 const MAX_OUTPUT_BYTES = 1048576;
 
 let reported = false;
+// SessionStart includes live Git facts such as git.head.sha. Rebuilding it on
+// every model call rewrites the system prompt and drops the local prefix cache.
+// Nothing in OpenCode reads a refreshed HEAD from this text; agents inspect Git
+// themselves. Keep the first successful delivery per session id.
+const deliveredContext = new Map();
 
 function report(detail) {
   if (reported) {
@@ -80,6 +88,17 @@ function sessionKey(given, directory) {
 }
 
 function loadContext(directory, sessionID) {
+  if (deliveredContext.has(sessionID)) {
+    return deliveredContext.get(sessionID);
+  }
+  const context = readSessionStart(directory, sessionID);
+  if (typeof context === "string") {
+    deliveredContext.set(sessionID, context);
+  }
+  return context;
+}
+
+function readSessionStart(directory, sessionID) {
   let result;
   try {
     result = spawnSync(loaderPath(), ["hook", "--host", "opencode"], {

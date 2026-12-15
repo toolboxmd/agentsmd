@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.9] - 2026-12-15
+
+### Changed
+
+- Keep the OpenCode SessionStart system text byte-identical for a session, including after a commit (#317).
+
 ## [17.11.8] - 2026-12-13
 
 ### Changed

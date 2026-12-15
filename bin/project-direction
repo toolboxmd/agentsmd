@@ -1555,8 +1555,10 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
     instructions = payload["instructions"]
     if instructions.get("healthy") and session_key is not None:
         # The harness loads the global rules when a session starts. Grok discards
-        # SessionStart and the OpenCode plugin sends a synthetic SessionStart on
-        # every request, so both record only their first delivering event.
+        # SessionStart, and the OpenCode plugin reuses its first SessionStart
+        # payload for the rest of the session, so both record only their first
+        # delivering event. A repeated SessionStart still compares the current
+        # rules with that first record.
         current_sha = instructions["sha256"]
         start_sha = cached_value(session_key, "global_sha256")
         start_event = "PreToolUse" if grok else "SessionStart"
