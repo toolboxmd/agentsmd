@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.11.10] - 2026-12-16
+
+### Changed
+
+- name unevidenced stops on judged-dead premises as failed rounds
+
 ## [17.11.9] - 2026-12-15
 
 ### Changed
