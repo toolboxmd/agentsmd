@@ -674,9 +674,19 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
 
     def test_loader_git_inspection_is_read_only_and_offline(self) -> None:
         source = LOADER.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        # The gh verb table recognizes commands such as "pr merge". Exclude
+        # only that literal data, leaving every executable expression checked.
+        for statement in tree.body:
+            if (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                    and isinstance(statement.targets[0], ast.Name)
+                    and statement.targets[0].id == "GH_WRITES"):
+                ast.literal_eval(statement.value)
+                tree.body.remove(statement)
+                break
         string_literals = {
             node.value
-            for node in ast.walk(ast.parse(source))
+            for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
 

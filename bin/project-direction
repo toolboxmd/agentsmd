@@ -614,7 +614,10 @@ def cache_directory() -> Path:
 
 def cache_path(session_key: str) -> Path:
     key = hashlib.sha256(session_key.encode("utf-8")).hexdigest()
-    return cache_directory() / f"{key}.json"
+    directory = cache_directory()
+    if session_key.startswith("target-rules:"):
+        directory /= "target-rules"
+    return directory / f"{key}.json"
 
 
 def fingerprint(payload: dict[str, object]) -> str:
@@ -1337,9 +1340,181 @@ def shell_words(text: str) -> list[str]:
         return text.split()
 
 
+def project_roots(project_id: str | None = None) -> list[Path]:
+    """Resolve local Chromeria IDs without starting a server or creating a DB."""
+    import sqlite3
+    from contextlib import closing
+
+    data = Path.home() / ".t3/userdata"
+    for name in ("chromeria-v2.sqlite", "state.sqlite"):
+        database = data / name
+        if not database.is_file():
+            continue
+        try:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+                rows = db.execute("SELECT workspace_root FROM projection_projects "
+                                  "WHERE deleted_at IS NULL AND (? IS NULL OR project_id = ?)",
+                                  (project_id, project_id))
+                return [Path(path) for path, in rows if isinstance(path, str)]
+        except sqlite3.Error:
+            continue
+    return []
+
+
+def github_repo(directory: Path, slug: str) -> Path | None:
+    match = re.fullmatch(r"(?:github\.com/)?([\w.-]+)/([\w.-]+)", slug, re.I)
+    if not match or any(part in (".", "..") for part in match.groups()):
+        return None
+    owner, name = match.groups()
+    origin = re.compile(r"(?:https?://|ssh://git@|git@)github\.com[/:]"
+                        + re.escape(f"{owner}/{name}") + r"(?:\.git)?/?", re.I)
+    root = git_root(str(directory)) or directory
+    candidates = [root, root / name, root.parent / name, root.parent / owner / name,
+                  root.parent.parent / owner / name, Path.home() / "dev" / owner / name,
+                  Path.home() / "dev" / name]
+    candidates.extend(path for path in project_roots() if path.name.lower() == name.lower())
+    for path in dict.fromkeys(candidates):
+        if (path / ".git").exists():
+            remote = run_git(path, "config", "--get", "remote.origin.url")
+            if remote and origin.fullmatch(remote.stdout.strip()):
+                return path.resolve()
+    return None
+
+
+GH_WRITES = {
+    "pr": {"create", "new", "merge", "edit", "review", "close", "reopen", "ready", "comment"},
+    "issue": {"create", "new", "edit", "close", "reopen", "comment", "delete", "transfer"},
+    "release": {"create", "edit", "delete", "upload", "delete-asset"},
+}
+
+
+def action_root(words: list[str], directory: Path) -> Path | None:
+    index = executable_index(words)
+    if index is None:
+        return None
+    name = os.path.basename(words[index])
+    args = words[index + 1:]
+    if "--help" in args or (name == "git" and "--dry-run" in args):
+        return None
+    if name == "git":
+        while args and args[0].startswith("-"):
+            flag = args.pop(0)
+            if flag == "-C" and args:
+                directory = Path(resolve(directory, args.pop(0)))
+            elif flag.startswith("-C"):
+                directory = Path(resolve(directory, flag[2:]))
+            elif flag in ("-c", "--git-dir", "--work-tree", "--namespace") and args:
+                args.pop(0)
+        if not args or args[0] not in ("commit", "push"):
+            return None
+    elif name == "gh":
+        operands = gh_positionals(words[index:])
+        if len(operands) < 2 or operands[1] not in GH_WRITES.get(operands[0], ()):
+            return None
+        if len(operands) > 2:
+            url = re.match(r"https://github\.com/([^/]+/[^/]+)/", operands[2])
+            if url:
+                return github_repo(directory, url[1])
+        i = 0
+        while i < len(args):
+            slug, _ = option_value(args, i, "--repo", "-R")
+            if slug:
+                return github_repo(directory, slug)
+            i += 2 if args[i] in CREATE_VALUE_FLAGS else 1
+    else:
+        return None
+    return git_root(str(directory))
+
+
+CLAUDE_BASH_LIMIT = 30_000  # Larger outputs are persisted with only a preview.
+
+
+class TargetRules:
+    """PreToolUse can observe a request for the entire file, not its result."""
+    def __init__(self, harness: str, session: str, cwd: Path):
+        self.claude_limit = harness == "claude"
+        self.session = "target-rules:" + json.dumps([harness, session])
+        self.cwd = Path(cached_value(self.session, "start") or cwd)
+
+    def start(self) -> None:
+        # A shell can change the cwd reported by subsequent hook events.
+        try:
+            if not cached_value(self.session, "start"):
+                write_cached(self.session, "start", str(self.cwd))
+        except OSError:
+            pass  # The direction loader reports unavailable session storage.
+
+    def check(self, root: Path | None, *, read_tool: str | None = None) -> str | None:
+        if root is None or root == git_root(str(self.cwd)):
+            return None
+        rules = root / "AGENTS.md"
+        if not rules.is_file():
+            return None
+        key = self.session + ":" + str(root)
+        head = run_git(root, "rev-parse", "--verify", "HEAD")
+        try:
+            content = rules.read_bytes()
+            # Claude Code counts JavaScript string units. Bind the decision
+            # to the same bytes as the digest, including for non-ASCII files.
+            preview = self.claude_limit and len(
+                content.decode("utf-8", errors="replace").encode("utf-16-le")
+            ) > 2 * CLAUDE_BASH_LIMIT
+            digest = hashlib.sha256(content).hexdigest()
+            value = (head.stdout.strip() if head else "") + ":" + digest
+            if preview:
+                value += ":unrestricted-read"
+                if read_tool == "cat":
+                    return None
+            if read_tool:
+                write_cached(key, "read", value)
+                return None
+            if cached_value(key, "read") == value:
+                return None
+        except OSError as error:
+            return f"AgentsMD blocked: cannot verify {rules}: {error}"
+        method = ("use the Read tool without offset, limit or range"
+                  if preview else f"run `cat {shlex.quote(str(rules))}` on its own")
+        return f"AgentsMD blocked: Read {rules} in full ({method}), then run the same call again."
+
+    def tool(self, tool: str, args: dict, directory: Path) -> str | None:
+        if tool.endswith(("delegate_task", "t3_thread_launch")):
+            workspace = args.get("workspaceStrategy")
+            path = workspace.get("worktreePath") if isinstance(workspace, dict) else None
+            if isinstance(path, str) and path:
+                return self.check(git_root(resolve(directory, path)))
+            project = args.get("projectId")
+            if isinstance(project, str) and project:
+                roots = project_roots(project)
+                if roots:
+                    return self.check(git_root(str(roots[0])))
+                if project.startswith(("/", ".", "~")):
+                    return self.check(git_root(resolve(directory, project)))
+                return self.check(github_repo(directory, project))
+        path = None
+        read_tool = "Read"
+        if tool.lower() in ("read", "read_file") and not args.keys() & {
+                "offset", "limit", "range", "start_line", "end_line", "pages"}:
+            path = args.get("file_path") or args.get("filePath") or args.get("path")
+        elif tool in (*SHELL_TOOLS, ""):
+            command = args.get("command")
+            if isinstance(command, str) and "AGENTS.md" in command:
+                words = shell_words(command)
+                if words[:1] == ["cat"] and words[1:2] == ["--"]:
+                    words.pop(1)
+                if len(words) == 2 and words[0] in ("cat", "/bin/cat"):
+                    path = words[1]
+                    read_tool = "cat"
+        if isinstance(path, str) and Path(path).name == "AGENTS.md":
+            parent = Path(resolve(directory, path)).parent.resolve()
+            if git_root(str(parent)) == parent:
+                return self.check(parent, read_tool=read_tool)
+        return None
+
+
 class ShellInspection:
     """Whole-command evidence left after checking each executable create."""
-    def __init__(self) -> None:
+    def __init__(self, rules: TargetRules | None) -> None:
+        self.rules = rules
         self.shell_input = False
         self.unchecked: list[str] = []
 
@@ -1384,11 +1559,15 @@ def check_shell_script(segments: list[ShellCommand], directory: Path,
         stdin = segment.stdin if own_stdin else (stdout if segment.piped else None)
         stdin = resolved_stdin(words, stdin)
         if words[0] == "cd" and len(words) >= 2:
-            target = Path(words[1]).expanduser()
+            target = Path(words[2] if words[1] == "--" and len(words) > 2 else words[1]).expanduser()
             directory = target if target.is_absolute() else directory / target
             stdout = None
             inspection.unchecked.extend([" ".join(words), *segment.heredoc_text])
             continue
+        if inspection.rules:
+            blocked = inspection.rules.check(action_root(words, directory))
+            if blocked:
+                return blocked
         positions = command_positions(words)
         executable = executable_index(words)
         # Unclassified wrappers still make redirected file contents unknown.
@@ -1470,16 +1649,28 @@ def check_shell_script(segments: list[ShellCommand], directory: Path,
     return None
 
 
-def elon_gate(event_input: dict[str, object], cwd: str) -> str | None:
-    """Record-check each visible create; literals and heredoc bodies stay data."""
+def tool_gate(event_input: dict[str, object], cwd: str, harness: str) -> str | None:
+    """Check target rules and Elon records while keeping heredoc bodies as data."""
+    directory = Path(cwd).absolute()
+    session = event_input.get("session_id")
+    args = event_input.get("tool_input")
+    rules = None
+    if isinstance(session, str) and session and isinstance(args, dict) and cwd:
+        rules = TargetRules(harness, session, directory)
+        workdir = args.get("workdir") or args.get("cwd")
+        if isinstance(workdir, str):
+            directory = Path(resolve(directory, workdir))
+        blocked = rules.tool(str(event_input.get("tool_name", "")), args, directory)
+        if blocked:
+            return blocked
     commands = command_strings(event_input)
     for text in commands:
         segments = shell_segments(text)
         allow_help = (len(commands) == 1 and len(segments) == 1
                       and not segments[0].children
                       and re.fullmatch(r"[-A-Za-z0-9 _./=:,@+]+", text) is not None)
-        inspection = ShellInspection()
-        blocked = check_shell_script(segments, Path(cwd).absolute() if cwd else Path(), {}, inspection, allow_help=allow_help)
+        inspection = ShellInspection(rules)
+        blocked = check_shell_script(segments, directory, {}, inspection, allow_help=allow_help)
         if blocked:
             return blocked
         if inspection.shell_input and visible_script_create("\n".join(inspection.unchecked)):
@@ -1522,8 +1713,15 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
             "SubagentStart, or PreToolUse"
         )
     event = event_value
+    # The unqualified shared plugin command can be Claude Code. Apply its
+    # Bash limit without changing harness selection for direction delivery.
+    gate_harness = "claude" if require_unambiguous and os.environ.get("CLAUDE_PROJECT_DIR") else harness
+    session = event_input.get("session_id")
+    if (event == "SessionStart" or (event == "PreToolUse" and harness == "grok")) and (
+            isinstance(session, str) and session and cwd_value):
+        TargetRules(gate_harness, session, Path(cwd_value)).start()
     if event == "PreToolUse":
-        blocked = elon_gate(event_input, cwd_value)
+        blocked = tool_gate(event_input, cwd_value, gate_harness)
         if blocked is not None:
             sys.stderr.write(blocked + "\n")
             return 2

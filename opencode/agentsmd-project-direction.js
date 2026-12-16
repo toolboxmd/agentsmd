@@ -139,14 +139,14 @@ function readSessionStart(directory, sessionID) {
 }
 
 // A coarse filter; the loader parses the shell command and decides.
-const MAY_CREATE = /\bgh\b[\s\S]*\b(?:create|api)\b/;
+const MAY_GATE = /\b(?:gh|git)\b|AGENTS\.md/;
 
-// The loader owns the Elon gate; the plugin only forwards possible gh create
+// The loader owns both gates. The plugin forwards candidate tool
 // calls to it and turns its exit status 2 into a thrown error, which blocks the
 // tool. A loader that cannot run blocks too, so the gate never fails open.
 function elonGate(directory, sessionID, tool, args) {
   const text = JSON.stringify(args ?? {});
-  if (!MAY_CREATE.test(text)) {
+  if (!MAY_GATE.test(text) && !/(delegate_task|t3_thread_launch)$/.test(tool)) {
     return null;
   }
   let result;
