@@ -1185,8 +1185,8 @@ def create_body(words: list[str], stdin: str | None, directory: Path,
     return body_file(value, stdin, directory, written) if file else (value, "")
 
 
-def gh_api_create(words: list[str]) -> str | None:
-    """Return `issue` or `pr` when words POST a new Issue or PR through `gh api`."""
+def gh_api_request(words: list[str]) -> tuple[str, str] | None:
+    """Return the effective HTTP method and endpoint for a gh api request."""
     index = executable_index(words)
     if index is not None and os.path.basename(words[index]) == "gh":
         rest = words[index + 1:]
@@ -1211,10 +1211,17 @@ def gh_api_create(words: list[str]) -> str | None:
             if endpoint is None and not rest[position].startswith("-"):
                 endpoint = rest[position]
             position += 1
-        match = API_CREATE.match(endpoint or "")
-        if match and (method or ("POST" if fields else "GET")) == "POST":
+        if endpoint:
+            return method or ("POST" if fields else "GET"), endpoint
+    return None
+
+
+def gh_api_create(words: list[str]) -> str | None:
+    request = gh_api_request(words)
+    if request and request[0] == "POST":
+        match = API_CREATE.match(request[1])
+        if match:
             return "issue" if match.group(1) == "issues" else "pr"
-        return None
     return None
 
 
@@ -1408,6 +1415,14 @@ def action_root(words: list[str], directory: Path) -> Path | None:
         if not args or args[0] not in ("commit", "push"):
             return None
     elif name == "gh":
+        request = gh_api_request(words)
+        if request:
+            method, endpoint = request
+            if method in ("POST", "PUT", "PATCH", "DELETE"):
+                repo = re.match(r"^(?:https://api\.github\.com)?/?repos/([\w.-]+/[\w.-]+)(?:[/?#]|$)", endpoint)
+                if repo:
+                    return github_repo(directory, repo[1])
+            return None
         operands = gh_positionals(words[index:])
         if len(operands) < 2 or operands[1] not in GH_WRITES.get(operands[0], ()):
             return None

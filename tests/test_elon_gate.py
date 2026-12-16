@@ -66,7 +66,13 @@ class ElonGateTests(unittest.TestCase):
                    f"gh pr create -Rorg/other -b {body}", f"cd other && gh issue create -b {body}",
                    "gh issue edit 1 --repo org/other", "gh issue close 1 -R org/other",
                    "gh release create v1 -R org/other", "git -C other commit",
-                   "cd other && git push"]
+                   "cd other && git push",
+                   "gh api -X PUT repos/org/other/pulls/1/merge",
+                   "gh api /repos/org/other/issues/1 --method=PATCH -f state=closed",
+                   "gh api -XDELETE repos/org/other",
+                   "gh api --method POST repos/org/other/dispatches",
+                   "gh api repos/org/other/issues/1/comments -f body=hi",
+                   "gh api -F draft=false repos/org/other/releases"]
         for code in (2, 0):
             for command in actions:
                 with self.subTest(command=command, code=code):
@@ -160,6 +166,8 @@ class ElonGateTests(unittest.TestCase):
         root = self.other_repo()
         (self.cwd / "AGENTS.md").write_text("own")
         for command in ("git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
+                        "gh api repos/org/other/pulls/1/merge",
+                        "gh api repos/org/other/issues -f state=open -X GET",
                         "grep rules other/AGENTS.md", "gh release list -R org/other"):
             self.assertEqual(self.hook({"command": command}).returncode, 0)
         (root / "AGENTS.md").unlink()
