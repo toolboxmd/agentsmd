@@ -1369,13 +1369,21 @@ def project_roots(project_id: str | None = None) -> list[Path]:
     return []
 
 
-def github_repo(directory: Path, slug: str) -> Path | None:
-    match = re.fullmatch(r"(?:github\.com/)?([\w.-]+)/([\w.-]+)", slug, re.I)
+def github_identity(value: str, *, remote: bool = False) -> tuple[str, str] | None:
+    """Parse a GitHub slug, GH_REPO URL or origin into owner and repository."""
+    host = r"(?:https?://|ssh://git@|git@)github\.com[/:]"
+    prefix = host if remote else rf"(?:{host}|github\.com/)?"
+    match = re.fullmatch(prefix + r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?", value, re.I)
     if not match or any(part in (".", "..") for part in match.groups()):
         return None
-    owner, name = match.groups()
-    origin = re.compile(r"(?:https?://|ssh://git@|git@)github\.com[/:]"
-                        + re.escape(f"{owner}/{name}") + r"(?:\.git)?/?", re.I)
+    return match[1], match[2]
+
+
+def github_repo(directory: Path, slug: str) -> Path | None:
+    identity = github_identity(slug)
+    if not identity:
+        return None
+    owner, name = identity
     root = git_root(str(directory)) or directory
     candidates = [root, root / name, root.parent / name, root.parent / owner / name,
                   root.parent.parent / owner / name, Path.home() / "dev" / owner / name,
@@ -1384,9 +1392,30 @@ def github_repo(directory: Path, slug: str) -> Path | None:
     for path in dict.fromkeys(candidates):
         if (path / ".git").exists():
             remote = run_git(path, "config", "--get", "remote.origin.url")
-            if remote and origin.fullmatch(remote.stdout.strip()):
+            if remote and github_identity(remote.stdout.strip().lower(), remote=True) == (owner.lower(), name.lower()):
                 return path.resolve()
     return None
+
+
+def api_target(directory: Path, endpoint: str, prefix: list[str]) -> Path | None:
+    repo = re.match(r"^(?:https://api\.github\.com)?/?repos/([^/?#]+/[^/?#]+)(?:[/?#]|$)", endpoint)
+    if not repo:
+        return None
+    slug = repo[1]
+    if "{owner}" in slug or "{repo}" in slug:
+        source = next((arg.removeprefix("GH_REPO=") for arg in reversed(prefix)
+                       if arg.startswith("GH_REPO=")), os.environ.get("GH_REPO"))
+        if not source:
+            if slug == "{owner}/{repo}":
+                return git_root(str(directory))
+            remote = run_git(directory, "config", "--get", "remote.origin.url")
+            identity = github_identity(remote.stdout.strip(), remote=True) if remote else None
+        else:
+            identity = github_identity(source)
+        if not identity:
+            return None
+        slug = slug.replace("{owner}", identity[0]).replace("{repo}", identity[1])
+    return github_repo(directory, slug)
 
 
 GH_WRITES = {
@@ -1421,22 +1450,7 @@ def action_root(words: list[str], directory: Path) -> Path | None:
             method, endpoint, _ = request
             if method not in ("POST", "PUT", "PATCH", "DELETE"):
                 return None
-            repo = re.match(r"^(?:https://api\.github\.com)?/?repos/([^/?#]+/[^/?#]+)(?:[/?#]|$)", endpoint)
-            if not repo:
-                return None
-            slug = repo[1]
-            if "{owner}" in slug or "{repo}" in slug:
-                current = next((arg[8:] for arg in reversed(words[:index]) if arg.startswith("GH_REPO=")),
-                               os.environ.get("GH_REPO"))
-                if not current:
-                    if slug == "{owner}/{repo}":
-                        return git_root(str(directory))
-                    remote = run_git(directory, "config", "--get", "remote.origin.url")
-                    current = remote.stdout.strip().removesuffix(".git") if remote else ""
-                    current = re.sub(r"^.*github\.com[/:]", "", current)
-                owner, _, name = current.removeprefix("github.com/").partition("/")
-                slug = slug.replace("{owner}", owner).replace("{repo}", name)
-            return github_repo(directory, slug)
+            return api_target(directory, endpoint, words[:index])
         operands = gh_positionals(words[index:])
         if len(operands) < 2 or operands[1] not in GH_WRITES.get(operands[0], ()):
             return None

@@ -72,7 +72,6 @@ class ElonGateTests(unittest.TestCase):
                    "gh api /repos/org/other/issues/1 --method=PATCH -f state=closed",
                    "cd other && gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'",
                    "cd other && gh api -X PUT 'repos/{owner}/other/pulls/1/merge'",
-                   "GH_REPO=org/other gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'",
                    f"gh api repos/org/other/issues -if body={body}",
                    "gh api -iX PUT repos/org/other/pulls/1/merge",
                    "gh api -if body=hi repos/org/other/issues/1/comments",
@@ -80,6 +79,9 @@ class ElonGateTests(unittest.TestCase):
                    "gh api --method POST repos/org/other/dispatches",
                    "gh api repos/org/other/issues/1/comments -f body=hi",
                    "gh api -F draft=false repos/org/other/releases"]
+        for target in ("org/other", "github.com/org/other", "https://github.com/org/other",
+                       "https://github.com/org/other.git", "git@github.com:org/other.git"):
+            actions.append(f"GH_REPO={target} gh api -X PUT 'repos/{{owner}}/{{repo}}/pulls/1/merge'")
         for code in (2, 0):
             for command in actions:
                 with self.subTest(command=command, code=code):
