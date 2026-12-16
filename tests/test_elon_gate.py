@@ -60,6 +60,7 @@ class ElonGateTests(unittest.TestCase):
 
     def test_target_actions_and_retry(self):
         root = self.other_repo()
+        self.env.pop("GH_REPO", None)
         body = shlex.quote(RECORD)
         actions = ["gh pr merge 1 -R org/other", "gh --repo=org/other pr edit 2",
                    "gh pr review https://github.com/org/other/pull/2",
@@ -69,6 +70,10 @@ class ElonGateTests(unittest.TestCase):
                    "cd other && git push",
                    "gh api -X PUT repos/org/other/pulls/1/merge",
                    "gh api /repos/org/other/issues/1 --method=PATCH -f state=closed",
+                   "cd other && gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'",
+                   "cd other && gh api -X PUT 'repos/{owner}/other/pulls/1/merge'",
+                   "GH_REPO=org/other gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'",
+                   f"gh api repos/org/other/issues -if body={body}",
                    "gh api -iX PUT repos/org/other/pulls/1/merge",
                    "gh api -if body=hi repos/org/other/issues/1/comments",
                    "gh api -XDELETE repos/org/other",
