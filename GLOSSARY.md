@@ -68,7 +68,7 @@ that must ship as a single release identity and SemVer transition.
 _Avoid_: commit, implementation slice
 
 **Final approval PR**:
-The cumulative outcome PR merged under human approval for the task and intended base.
+The cumulative outcome PR for the task and intended base, merged under the core's merge rule.
 _Avoid_: component PR, task integration branch
 
 **Component PR**:
