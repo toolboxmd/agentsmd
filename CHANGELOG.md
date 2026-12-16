@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.13.1] - 2026-12-16
+
+### Changed
+
+- Require the target repository’s AGENTS.md before gh api writes while allowing reads.
+
 ## [17.13.0] - 2026-12-16
 
 ### Added

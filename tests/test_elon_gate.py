@@ -60,13 +60,28 @@ class ElonGateTests(unittest.TestCase):
 
     def test_target_actions_and_retry(self):
         root = self.other_repo()
+        self.env.pop("GH_REPO", None)
         body = shlex.quote(RECORD)
         actions = ["gh pr merge 1 -R org/other", "gh --repo=org/other pr edit 2",
                    "gh pr review https://github.com/org/other/pull/2",
                    f"gh pr create -Rorg/other -b {body}", f"cd other && gh issue create -b {body}",
                    "gh issue edit 1 --repo org/other", "gh issue close 1 -R org/other",
                    "gh release create v1 -R org/other", "git -C other commit",
-                   "cd other && git push"]
+                   "cd other && git push",
+                   "gh api -X PUT repos/org/other/pulls/1/merge",
+                   "gh api /repos/org/other/issues/1 --method=PATCH -f state=closed",
+                   "cd other && gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'",
+                   "cd other && gh api -X PUT 'repos/{owner}/other/pulls/1/merge'",
+                   f"gh api repos/org/other/issues -if body={body}",
+                   "gh api -iX PUT repos/org/other/pulls/1/merge",
+                   "gh api -if body=hi repos/org/other/issues/1/comments",
+                   "gh api -XDELETE repos/org/other",
+                   "gh api --method POST repos/org/other/dispatches",
+                   "gh api repos/org/other/issues/1/comments -f body=hi",
+                   "gh api -F draft=false repos/org/other/releases"]
+        for target in ("org/other", "github.com/org/other", "https://github.com/org/other",
+                       "https://github.com/org/other.git", "git@github.com:org/other.git"):
+            actions.append(f"GH_REPO={target} gh api -X PUT 'repos/{{owner}}/{{repo}}/pulls/1/merge'")
         for code in (2, 0):
             for command in actions:
                 with self.subTest(command=command, code=code):
@@ -160,6 +175,9 @@ class ElonGateTests(unittest.TestCase):
         root = self.other_repo()
         (self.cwd / "AGENTS.md").write_text("own")
         for command in ("git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
+                        "gh api repos/org/other/pulls/1/merge",
+                        "gh api repos/org/other/issues -f state=open -X GET",
+                        "gh api repos/org/other/issues -f state=open -iX GET",
                         "grep rules other/AGENTS.md", "gh release list -R org/other"):
             self.assertEqual(self.hook({"command": command}).returncode, 0)
         (root / "AGENTS.md").unlink()

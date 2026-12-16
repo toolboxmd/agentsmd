@@ -1185,8 +1185,8 @@ def create_body(words: list[str], stdin: str | None, directory: Path,
     return body_file(value, stdin, directory, written) if file else (value, "")
 
 
-def gh_api_create(words: list[str]) -> str | None:
-    """Return `issue` or `pr` when words POST a new Issue or PR through `gh api`."""
+def gh_api_request(words: list[str]) -> tuple[str, str, list[tuple[str, str | None]]] | None:
+    """Return the effective HTTP method, endpoint and fields for a gh api request."""
     index = executable_index(words)
     if index is not None and os.path.basename(words[index]) == "gh":
         rest = words[index + 1:]
@@ -1195,9 +1195,12 @@ def gh_api_create(words: list[str]) -> str | None:
             start += 2 if rest[start] in VALUE_FLAGS else 1
         if rest[start:start + 1] != ["api"]:
             return None
-        method, endpoint, fields = None, None, False
+        method, endpoint = None, None
+        fields = []
         position = start + 1
         while position < len(rest):
+            # -i (--include) can prefix a value flag, as in -iX PUT or -if key=value.
+            rest[position] = re.sub(r"^-i+(?=[A-Za-z])", "-", rest[position])
             for long, short in API_VALUE_FLAGS:
                 value, used = option_value(rest, position, long, short)
                 if used:
@@ -1205,16 +1208,24 @@ def gh_api_create(words: list[str]) -> str | None:
             if used:
                 if long == "--method":
                     method = (value or "").upper()
-                fields = fields or (long, short) in API_FIELDS
+                elif (long, short) in API_FIELDS:
+                    fields.append((long, value))
                 position += used
                 continue
             if endpoint is None and not rest[position].startswith("-"):
                 endpoint = rest[position]
             position += 1
-        match = API_CREATE.match(endpoint or "")
-        if match and (method or ("POST" if fields else "GET")) == "POST":
+        if endpoint:
+            return method or ("POST" if fields else "GET"), endpoint, fields
+    return None
+
+
+def gh_api_create(words: list[str]) -> str | None:
+    request = gh_api_request(words)
+    if request and request[0] == "POST":
+        match = API_CREATE.match(request[1])
+        if match:
             return "issue" if match.group(1) == "issues" else "pr"
-        return None
     return None
 
 
@@ -1224,8 +1235,9 @@ def api_body(words: list[str], stdin: str | None, directory: Path,
 
     With `--input`, gh sends that file as the request body and moves field
     flags to the query string, so only its JSON `body` counts."""
-    inputs = [value for index in range(len(words))
-              for value, used in [option_value(words, index, "--input", "")] if used]
+    request = gh_api_request(words)
+    fields = request[2] if request else []
+    inputs = [value for flag, value in fields if flag == "--input"]
     if inputs:
         if inputs[-1] is None:
             return None, ""
@@ -1237,15 +1249,11 @@ def api_body(words: list[str], stdin: str | None, directory: Path,
         field = data.get("body") if isinstance(data, dict) else None
         return (field if isinstance(field, str) else None), note
     body, note = None, ""
-    for index in range(len(words)):
-        for long, short in API_FIELDS:
-            value, used = option_value(words, index, long, short)
-            if not used or value is None:
-                continue
-            if value.startswith("body="):
-                body = value[len("body="):]
-                if long == "--field" and body.startswith("@"):
-                    body, note = body_file(body[1:], stdin, directory, written)
+    for flag, value in fields:
+        if value and value.startswith("body="):
+            body = value[len("body="):]
+            if flag == "--field" and body.startswith("@"):
+                body, note = body_file(body[1:], stdin, directory, written)
     return body, note
 
 
@@ -1361,13 +1369,21 @@ def project_roots(project_id: str | None = None) -> list[Path]:
     return []
 
 
-def github_repo(directory: Path, slug: str) -> Path | None:
-    match = re.fullmatch(r"(?:github\.com/)?([\w.-]+)/([\w.-]+)", slug, re.I)
+def github_identity(value: str, *, remote: bool = False) -> tuple[str, str] | None:
+    """Parse a GitHub slug, GH_REPO URL or origin into owner and repository."""
+    host = r"(?:https?://|ssh://git@|git@)github\.com[/:]"
+    prefix = host if remote else rf"(?:{host}|github\.com/)?"
+    match = re.fullmatch(prefix + r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?", value, re.I)
     if not match or any(part in (".", "..") for part in match.groups()):
         return None
-    owner, name = match.groups()
-    origin = re.compile(r"(?:https?://|ssh://git@|git@)github\.com[/:]"
-                        + re.escape(f"{owner}/{name}") + r"(?:\.git)?/?", re.I)
+    return match[1], match[2]
+
+
+def github_repo(directory: Path, slug: str) -> Path | None:
+    identity = github_identity(slug)
+    if not identity:
+        return None
+    owner, name = identity
     root = git_root(str(directory)) or directory
     candidates = [root, root / name, root.parent / name, root.parent / owner / name,
                   root.parent.parent / owner / name, Path.home() / "dev" / owner / name,
@@ -1376,9 +1392,30 @@ def github_repo(directory: Path, slug: str) -> Path | None:
     for path in dict.fromkeys(candidates):
         if (path / ".git").exists():
             remote = run_git(path, "config", "--get", "remote.origin.url")
-            if remote and origin.fullmatch(remote.stdout.strip()):
+            if remote and github_identity(remote.stdout.strip().lower(), remote=True) == (owner.lower(), name.lower()):
                 return path.resolve()
     return None
+
+
+def api_target(directory: Path, endpoint: str, prefix: list[str]) -> Path | None:
+    repo = re.match(r"^(?:https://api\.github\.com)?/?repos/([^/?#]+/[^/?#]+)(?:[/?#]|$)", endpoint)
+    if not repo:
+        return None
+    slug = repo[1]
+    if "{owner}" in slug or "{repo}" in slug:
+        source = next((arg.removeprefix("GH_REPO=") for arg in reversed(prefix)
+                       if arg.startswith("GH_REPO=")), os.environ.get("GH_REPO"))
+        if not source:
+            if slug == "{owner}/{repo}":
+                return git_root(str(directory))
+            remote = run_git(directory, "config", "--get", "remote.origin.url")
+            identity = github_identity(remote.stdout.strip(), remote=True) if remote else None
+        else:
+            identity = github_identity(source)
+        if not identity:
+            return None
+        slug = slug.replace("{owner}", identity[0]).replace("{repo}", identity[1])
+    return github_repo(directory, slug)
 
 
 GH_WRITES = {
@@ -1408,6 +1445,12 @@ def action_root(words: list[str], directory: Path) -> Path | None:
         if not args or args[0] not in ("commit", "push"):
             return None
     elif name == "gh":
+        request = gh_api_request(words)
+        if request:
+            method, endpoint, _ = request
+            if method not in ("POST", "PUT", "PATCH", "DELETE"):
+                return None
+            return api_target(directory, endpoint, words[:index])
         operands = gh_positionals(words[index:])
         if len(operands) < 2 or operands[1] not in GH_WRITES.get(operands[0], ()):
             return None
