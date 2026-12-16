@@ -69,6 +69,8 @@ class ElonGateTests(unittest.TestCase):
                    "cd other && git push",
                    "gh api -X PUT repos/org/other/pulls/1/merge",
                    "gh api /repos/org/other/issues/1 --method=PATCH -f state=closed",
+                   "gh api -iX PUT repos/org/other/pulls/1/merge",
+                   "gh api -if body=hi repos/org/other/issues/1/comments",
                    "gh api -XDELETE repos/org/other",
                    "gh api --method POST repos/org/other/dispatches",
                    "gh api repos/org/other/issues/1/comments -f body=hi",
@@ -168,6 +170,7 @@ class ElonGateTests(unittest.TestCase):
         for command in ("git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
                         "gh api repos/org/other/pulls/1/merge",
                         "gh api repos/org/other/issues -f state=open -X GET",
+                        "gh api repos/org/other/issues -f state=open -iX GET",
                         "grep rules other/AGENTS.md", "gh release list -R org/other"):
             self.assertEqual(self.hook({"command": command}).returncode, 0)
         (root / "AGENTS.md").unlink()

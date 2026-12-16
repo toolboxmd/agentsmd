@@ -1198,6 +1198,8 @@ def gh_api_request(words: list[str]) -> tuple[str, str] | None:
         method, endpoint, fields = None, None, False
         position = start + 1
         while position < len(rest):
+            # -i (--include) can prefix a value flag, as in -iX PUT or -if key=value.
+            rest[position] = re.sub(r"^-i+(?=[A-Za-z])", "-", rest[position])
             for long, short in API_VALUE_FLAGS:
                 value, used = option_value(rest, position, long, short)
                 if used:
