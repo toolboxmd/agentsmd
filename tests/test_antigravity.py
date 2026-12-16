@@ -41,7 +41,10 @@ class AntigravityTests(unittest.TestCase):
         handlers = self.hooks[event]
         if event == "PreToolUse":
             self.assertEqual(len(handlers), 1)
-            self.assertEqual(handlers[0]["matcher"], "run_command")
+            self.assertEqual(
+                handlers[0]["matcher"],
+                "run_command|read_file|.*delegate_task|.*t3_thread_launch",
+            )
             handlers = handlers[0]["hooks"]
         self.assertEqual(len(handlers), 1)
         payload = {"hookEventName": event, "cwd": str(self.project),
@@ -98,7 +101,10 @@ class AntigravityTests(unittest.TestCase):
                     payload = {"hookEventName": event, "cwd": str(self.project),
                                "conversationId": mode, "initialNumSteps": 4}
                     if event == "PreToolUse":
-                        self.assertEqual(handlers[0]["matcher"], "run_command")
+                        self.assertEqual(
+                            handlers[0]["matcher"],
+                            "run_command|read_file|.*delegate_task|.*t3_thread_launch",
+                        )
                         handlers = handlers[0]["hooks"]
                         payload["toolCall"] = {"name": "run_command", "args": {
                             "CommandLine": "gh issue create"}}
@@ -267,6 +273,45 @@ class AntigravityTests(unittest.TestCase):
         self.assertEqual(block["status"], "read_required")
         self.assertTrue(all("sha256" in f and "content" not in f for f in block["files"]))
         self.assertEqual(self.call("PreInvocation"), {})
+
+    def test_turn1_pre_invocation_at_step_one_does_not_double_inject(self):
+        start = self.call("SessionStart")
+        self.assertEqual(len(start["injectSteps"]), 2)
+        # Real Antigravity Turn-1 PreInvocation sends initialNumSteps=1 after SessionStart.
+        self.assertEqual(self.call("PreInvocation", initialNumSteps=1), {})
+        self.assertEqual(self.call("PreInvocation", initialNumSteps=4), {})
+        # A genuine rewind back to step 0 still restores both startup steps.
+        self.assertEqual(self.call("PreInvocation", initialNumSteps=0), start)
+        self.assertEqual(self.call("PreInvocation", initialNumSteps=2), {})
+
+    def test_pretooluse_covers_read_file_and_delegate_task_target_rules(self):
+        other = self.base / "other-repo"
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        (other / "AGENTS.md").write_text("# Target repo rules\n")
+        self.call("SessionStart")
+        delegate = {
+            "id": "tool-1",
+            "name": "mcp_t3-code_delegate_task",
+            "args": {"workspaceStrategy": {"type": "existing_worktree", "worktreePath": str(other)}},
+        }
+        denied = self.call("PreToolUse", toolCall=delegate)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn(str(other / "AGENTS.md"), denied["reason"])
+        # Partial read_file (with StartLine/EndLine) must not satisfy full-read TargetRules.
+        partial = self.call("PreToolUse", toolCall={
+            "id": "tool-2", "name": "read_file",
+            "args": {"Path": str(other / "AGENTS.md"), "StartLine": 1, "EndLine": 1},
+        })
+        self.assertEqual(partial, {"decision": "allow"})
+        self.assertEqual(self.call("PreToolUse", toolCall=delegate)["decision"], "deny")
+        # Full read_file records target rules read and unblocks delegation.
+        full_read = self.call("PreToolUse", toolCall={
+            "id": "tool-3", "name": "read_file",
+            "args": {"Path": str(other / "AGENTS.md")},
+        })
+        self.assertEqual(full_read, {"decision": "allow"})
+        self.assertEqual(self.call("PreToolUse", toolCall=delegate), {"decision": "allow"})
 
     def test_native_deny_and_allow_preserve_the_host_permission_decision(self):
         record = "\n".join(f"{key}: supplied" for key in

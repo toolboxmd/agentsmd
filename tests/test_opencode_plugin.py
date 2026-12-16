@@ -306,13 +306,13 @@ class OpenCodePluginTests(unittest.TestCase):
                 process.stderr.close()
         self.assertNotEqual(before, after)
         self.assertEqual(second, first)
-        self.assertEqual(json.loads(first[0].splitlines()[1])["git"]["head"]["sha"], before)
+        self.assertEqual(json.loads(first[0].splitlines()[1])["git"]["head"], before)
         fresh = [
             self.loaded_context(self.repository, "ses_after"),
             self.routing_context(),
         ]
         self.assertEqual(other, fresh)
-        self.assertEqual(json.loads(other[0].splitlines()[1])["git"]["head"]["sha"], after)
+        self.assertEqual(json.loads(other[0].splitlines()[1])["git"]["head"], after)
         self.assertNotEqual(other[0], first[0])
 
     def session_plugin(self, api: str):

@@ -1,11 +1,10 @@
 """Shared native instruction paths, source identity and private setup."""
 from __future__ import annotations
+from contextlib import contextmanager
 import hashlib
 import os
-import shlex
-import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 def absolute(path: str | Path) -> Path:
     # Keep ".." until filesystem resolution has followed intermediate symlinks.
@@ -64,7 +63,8 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def inspect_target(target: Path, source: Path | None = None) -> dict[str, Any]:
+def inspect_target(target: Path, source: Path | None = None, *,
+                   compute_digest: bool = True) -> dict[str, Any]:
     report: dict[str, Any] = {
         "target": str(target),
         "healthy": False,
@@ -105,24 +105,80 @@ def inspect_target(target: Path, source: Path | None = None) -> dict[str, Any]:
         report["status"] = "stale-source-layout"
         return report
 
-    target_digest = digest(resolved)
-    report.update(
-        {
-            "healthy": True,
-            "sha256": target_digest,
-            "status": "valid-stable-link",
-            "target_sha256": target_digest,
-        }
-    )
+    if compute_digest:
+        target_digest = digest(resolved)
+        report.update(
+            {
+                "healthy": True,
+                "sha256": target_digest,
+                "status": "valid-stable-link",
+                "target_sha256": target_digest,
+            }
+        )
+    else:
+        report.update({"healthy": True, "status": "valid-stable-link"})
     if source is not None:
         report["source"] = str(source)
-        report["source_sha256"] = digest(source)
+        if compute_digest:
+            report["source_sha256"] = digest(source)
         if resolved != source.resolve():
             report.update(status="divergent-link", healthy=False)
     return report
 
 
-def _git(root: Path, *arguments: str) -> subprocess.CompletedProcess[str] | None:
+def git_dir_paths(root: Path) -> tuple[Path, Path] | None:
+    """Resolve (git_dir, common_dir) from .git without spawning git."""
+    dot_git = root / ".git"
+    try:
+        if dot_git.is_dir():
+            git_dir = dot_git.resolve()
+        elif dot_git.is_file():
+            line = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()
+            if not line or not line[0].startswith("gitdir:"):
+                return None
+            raw = line[0].split(":", 1)[1].strip()
+            git_dir = (root / raw).resolve() if not Path(raw).is_absolute() else Path(raw).resolve()
+        else:
+            return None
+        if not (git_dir / "HEAD").is_file():
+            return None
+        common_file = git_dir / "commondir"
+        if common_file.is_file():
+            common_raw = common_file.read_text(encoding="utf-8", errors="replace").strip()
+            common_dir = (git_dir / common_raw).resolve() if not Path(common_raw).is_absolute() else Path(common_raw).resolve()
+        else:
+            common_dir = git_dir
+        return git_dir, common_dir
+    except OSError:
+        return None
+
+
+@contextmanager
+def _checkout_lock(root: Path) -> Iterator[None]:
+    """Serialize mutating canonical-checkout restores across concurrent hooks."""
+    paths = git_dir_paths(root)
+    lock_dir = paths[0] if paths is not None else (root / ".git")
+    if os.name == "nt" or not lock_dir.is_dir():
+        yield
+        return
+    try:
+        import fcntl
+        fd = os.open(lock_dir, os.O_RDONLY)
+    except (ImportError, OSError):
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        yield
+    finally:
+        os.close(fd)
+
+
+def _git(root: Path, *arguments: str):
+    import subprocess
     try:
         return subprocess.run(["git", "-C", str(root), *arguments],
                               capture_output=True, text=True, timeout=10)
@@ -141,6 +197,7 @@ def guard_checkout(report: dict[str, Any]) -> dict[str, Any]:
     root = Path(str(report["resolved_target"])).parent.parent
     if not (root / ".git").exists():
         return report
+    import shlex
     quoted = shlex.quote(str(root))
     git = f"git -C {quoted}"
     branch = _git(root, "symbolic-ref", "-q", "HEAD")
@@ -164,53 +221,66 @@ def guard_checkout(report: dict[str, Any]) -> dict[str, Any]:
             previous_branch = branch_name
             # Detached release installs and unreadable tag state stay untouched.
             if previous_branch and tag is not None and tag.returncode == 0:
-                clean = _git(root, "status", "--porcelain", "--untracked-files=all",
-                             "--ignore-submodules=none")
-                main = _git(root, "rev-parse", "--verify", "refs/heads/main")
-                upstream = _git(root, "rev-parse", "--verify", "refs/remotes/origin/main")
-                if (clean is not None and clean.returncode == 0 and not clean.stdout and
-                        main is not None and main.returncode == 0 and
-                        upstream is not None and upstream.returncode == 0):
-                    contained = _git(root, "merge-base", "--is-ancestor", "HEAD", upstream.stdout.strip())
-                    forward = _git(root, "merge-base", "--is-ancestor", main.stdout.strip(), upstream.stdout.strip())
-                    if (contained is not None and contained.returncode == 0 and
-                            forward is not None and forward.returncode == 0):
-                        restored = False
-                        try:
-                            switched = _git(root, "switch", "main")
-                            if switched is not None and switched.returncode == 0:
-                                merged = _git(root, "merge", "--ff-only", "refs/remotes/origin/main")
-                                if merged is not None and merged.returncode == 0:
-                                    # Switching can change the contract bytes and hashes.
-                                    refreshed = inspect_target(
-                                        Path(report["target"]),
-                                        Path(report["source"]) if "source" in report else None)
-                                    current = _git(root, "symbolic-ref", "-q", "HEAD")
-                                    head = _git(root, "rev-parse", "HEAD")
-                                    missing = _git(root, "ls-files", "--deleted")
-                                    if (refreshed.get("healthy") and current is not None and
-                                            current.returncode == 0 and current.stdout.strip() == "refs/heads/main" and
-                                            head is not None and head.returncode == 0 and
-                                            head.stdout.strip() == upstream.stdout.strip() and
-                                            missing is not None and missing.returncode == 0 and not missing.stdout):
-                                        report.update(refreshed, status="source-checkout-restored",
-                                                      restored_from=previous_branch,
-                                                      restored_from_sha256=report["sha256"])
-                                        restored = True
-                                        return report
-                        except (OSError, ValueError, RuntimeError):
-                            # A failed re-inspection must also undo the switch.
-                            pass
-                        finally:
-                            if not restored:
-                                # A timeout may follow a successful Git mutation. Switch
-                                # back before restoring main's ref. The original tree was
-                                # clean, so discard only changes from our failed merge.
-                                # Compare-and-swap protects refs; never delete a branch.
-                                returned = _git(root, "switch", "--discard-changes", previous_branch)
-                                if returned is not None and returned.returncode == 0:
-                                    _git(root, "update-ref", "refs/heads/main",
-                                         main.stdout.strip(), upstream.stdout.strip())
+                with _checkout_lock(root):
+                    # Another concurrent hook may have restored main while we waited.
+                    recheck = _git(root, "symbolic-ref", "-q", "HEAD")
+                    if (recheck is not None and recheck.returncode == 0
+                            and recheck.stdout.strip() == "refs/heads/main"):
+                        refreshed = inspect_target(
+                            Path(report["target"]),
+                            Path(report["source"]) if "source" in report else None)
+                        missing = _git(root, "ls-files", "--deleted")
+                        if (refreshed.get("healthy") and missing is not None
+                                and missing.returncode == 0 and not missing.stdout):
+                            report.update(refreshed)
+                            return report
+                    clean = _git(root, "status", "--porcelain", "--untracked-files=all",
+                                 "--ignore-submodules=none")
+                    main = _git(root, "rev-parse", "--verify", "refs/heads/main")
+                    upstream = _git(root, "rev-parse", "--verify", "refs/remotes/origin/main")
+                    if (clean is not None and clean.returncode == 0 and not clean.stdout and
+                            main is not None and main.returncode == 0 and
+                            upstream is not None and upstream.returncode == 0):
+                        contained = _git(root, "merge-base", "--is-ancestor", "HEAD", upstream.stdout.strip())
+                        forward = _git(root, "merge-base", "--is-ancestor", main.stdout.strip(), upstream.stdout.strip())
+                        if (contained is not None and contained.returncode == 0 and
+                                forward is not None and forward.returncode == 0):
+                            restored = False
+                            try:
+                                switched = _git(root, "switch", "main")
+                                if switched is not None and switched.returncode == 0:
+                                    merged = _git(root, "merge", "--ff-only", "refs/remotes/origin/main")
+                                    if merged is not None and merged.returncode == 0:
+                                        # Switching can change the contract bytes and hashes.
+                                        refreshed = inspect_target(
+                                            Path(report["target"]),
+                                            Path(report["source"]) if "source" in report else None)
+                                        current = _git(root, "symbolic-ref", "-q", "HEAD")
+                                        head = _git(root, "rev-parse", "HEAD")
+                                        missing = _git(root, "ls-files", "--deleted")
+                                        if (refreshed.get("healthy") and current is not None and
+                                                current.returncode == 0 and current.stdout.strip() == "refs/heads/main" and
+                                                head is not None and head.returncode == 0 and
+                                                head.stdout.strip() == upstream.stdout.strip() and
+                                                missing is not None and missing.returncode == 0 and not missing.stdout):
+                                            report.update(refreshed, status="source-checkout-restored",
+                                                          restored_from=previous_branch,
+                                                          restored_from_sha256=report["sha256"])
+                                            restored = True
+                                            return report
+                            except (OSError, ValueError, RuntimeError):
+                                # A failed re-inspection must also undo the switch.
+                                pass
+                            finally:
+                                if not restored:
+                                    # A timeout may follow a successful Git mutation. Switch
+                                    # back before restoring main's ref. The original tree was
+                                    # clean, so discard only changes from our failed merge.
+                                    # Compare-and-swap protects refs; never delete a branch.
+                                    returned = _git(root, "switch", "--discard-changes", previous_branch)
+                                    if returned is not None and returned.returncode == 0:
+                                        _git(root, "update-ref", "refs/heads/main",
+                                             main.stdout.strip(), upstream.stdout.strip())
             head = _git(root, "rev-parse", "--short", "HEAD")
             report.update(
                 healthy=False, status="source-checkout-off-release",
@@ -306,7 +376,8 @@ def session_action(start_sha256: str | None, current_sha256: str) -> str:
     return UNCHANGED_ACTION if start_sha256 == current_sha256 else CHANGED_ACTION
 
 
-def context_payload(harness: str = "codex", require_unambiguous: bool = False) -> dict[str, Any]:
+def context_payload(harness: str = "codex", require_unambiguous: bool = False, *,
+                    check_checkout: bool = True) -> dict[str, Any]:
     """Resolve only the selected native global link, never cwd or plugin cache."""
     boundary = (
         "Preferences supply personal defaults. Explicit task instructions, required "
@@ -331,7 +402,7 @@ def context_payload(harness: str = "codex", require_unambiguous: bool = False) -
                 # A regular file never claimed to be an AgentsMD link.
                 if not os.path.islink(other_target):
                     continue
-                other_inspection = inspect_target(other_target)
+                other_inspection = inspect_target(other_target, compute_digest=False)
                 if (not other_inspection["healthy"] or
                         other_inspection["resolved_target"] != inspection["resolved_target"]):
                     return {"instructions": {
@@ -339,7 +410,8 @@ def context_payload(harness: str = "codex", require_unambiguous: bool = False) -
                         "action": "Set AGENTSMD_HOST or pass --harness for this process; configured native sources differ or cannot be verified. " + REREAD_ACTION},
                         "preferences": {"status": "source-unavailable", "boundary": boundary,
                                         "action": "Suspend previously loaded preferences until the harness source is selected."}}
-        guard_checkout(inspection)
+        if check_checkout:
+            guard_checkout(inspection)
         if not inspection["healthy"]:
             return {"instructions": inspection, "preferences": {
                 "status": "source-unavailable", "boundary": boundary,

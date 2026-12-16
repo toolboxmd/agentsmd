@@ -39,7 +39,7 @@ FAKE_CODEX = textwrap.dedent("""\
         result = {}
         if message["method"] == "hooks/list":
             assert message["params"] == {"cwds": [os.environ["HOME"]]}, message
-            result = data.get("raw") or {"data": [{"cwd": os.environ["HOME"], "errors": [],
+            result = data.get("raw") or {"data": [{"cwd": os.environ["HOME"], "errors": data.get("errors", []),
                                                    "warnings": [], "hooks": data["hooks"]}]}
         elif message["method"] == "config/value/write":
             params = message["params"]
@@ -55,10 +55,13 @@ FAKE_CODEX = textwrap.dedent("""\
 """)
 
 
-def hook(event: str, status: str, plugin: str = "agentsmd@toolboxmd") -> dict[str, object]:
-    return {"key": KEY.format(event).replace("agentsmd@toolboxmd", plugin), "pluginId": plugin,
-            "eventName": event, "source": "plugin", "trustStatus": status,
-            "currentHash": f"{DEFINITION}/{NEW_CONTENT}"}
+def hook(event: str, status: str, plugin: str = "agentsmd@toolboxmd", *, enabled: bool | None = True) -> dict[str, object]:
+    entry: dict[str, object] = {"key": KEY.format(event).replace("agentsmd@toolboxmd", plugin), "pluginId": plugin,
+                                "eventName": event, "source": "plugin", "trustStatus": status,
+                                "currentHash": f"{DEFINITION}/{NEW_CONTENT}"}
+    if enabled is not None:
+        entry["enabled"] = enabled
+    return entry
 
 
 class CodexHookTrustTests(unittest.TestCase):
@@ -81,8 +84,8 @@ class CodexHookTrustTests(unittest.TestCase):
                     "FAKE_CODEX_STATE": str(self.state),
                     "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}"}
 
-    def listing(self, *hooks: dict[str, object]) -> None:
-        self.state.write_text(json.dumps({"hooks": list(hooks), "writes": []}))
+    def listing(self, *hooks: dict[str, object], errors: list[object] | None = None) -> None:
+        self.state.write_text(json.dumps({"hooks": list(hooks), "errors": errors or [], "writes": []}))
 
     def run_tool(self, *command: str) -> tuple[int, dict[str, object]]:
         result = subprocess.run(command, env=self.env, cwd=self.root, text=True, capture_output=True)
@@ -165,6 +168,41 @@ class CodexHookTrustTests(unittest.TestCase):
         self.listing()
         code, result = self.run_tool(str(TRUST), "trust")
         self.assertEqual((code, result["status"]), (2, "none-listed"))
+
+    def test_inspect_fails_and_names_disabled_agentsmd_hook(self) -> None:
+        self.listing(hook("session_start", "trusted", enabled=False),
+                     hook("pre_tool_use", "trusted", enabled=True))
+        code, payload = self.run_tool(str(DIRECTION), "inspect", "--harness", "codex")
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["codex_hooks"]["status"], "disabled")
+        self.assertFalse(payload["codex_hooks"]["healthy"])
+        self.assertEqual(payload["codex_hooks"]["disabled"], [KEY.format("session_start")])
+
+    def test_inspect_fails_when_hooks_list_reports_agentsmd_load_errors(self) -> None:
+        # Load error drops all hooks from listing; must report load-error, not none-listed.
+        self.listing(errors=["failed to load hooks.json for agentsmd@toolboxmd: invalid JSON"])
+        code, payload = self.run_tool(str(DIRECTION), "inspect", "--harness", "codex")
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["codex_hooks"]["status"], "load-error")
+        self.assertFalse(payload["codex_hooks"]["healthy"])
+        self.assertEqual(
+            payload["codex_hooks"]["errors"],
+            ["failed to load hooks.json for agentsmd@toolboxmd: invalid JSON"],
+        )
+
+    def test_inspect_ignores_load_errors_for_unrelated_plugins(self) -> None:
+        self.listing(hook("session_start", "trusted"),
+                     errors=["failed to load hooks.json for other@toolboxmd: syntax error"])
+        code, payload = self.run_tool(str(DIRECTION), "inspect", "--harness", "codex")
+        self.assertEqual((code, payload["codex_hooks"]["status"]), (0, "trusted"))
+
+    def test_inspect_reports_unavailable_not_absent_when_home_is_missing(self) -> None:
+        self.listing(hook("session_start", "trusted"))
+        self.env["HOME"] = str(self.root / "nonexistent-home")
+        code, payload = self.run_tool(str(DIRECTION), "inspect", "--harness", "codex")
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["codex_hooks"]["status"], "codex-unavailable")
+        self.assertIn("HOME", payload["codex_hooks"]["detail"])
 
 
 if __name__ == "__main__":

@@ -184,8 +184,12 @@ class PluginPackagingTests(unittest.TestCase):
         )
         self.assertNotIn("matcher", hooks["UserPromptSubmit"][0])
         self.assertNotIn("matcher", hooks["SubagentStart"][0])
-        # PreToolUse carries no matcher so Grok delivers on the first tool of any kind.
-        self.assertNotIn("matcher", hooks["PreToolUse"][0])
+        # PreToolUse filters to shell, read, and delegation tools for Claude/Codex
+        # (Grok uses its global ~/.grok/hooks/agentsmd.json without a matcher).
+        self.assertEqual(
+            hooks["PreToolUse"][0]["matcher"],
+            "Bash|bash|shell|local_shell|exec_command|run_terminal_command|Read|read_file|.*delegate_task|.*t3_thread_launch",
+        )
         for event in (
             "SessionStart",
             "UserPromptSubmit",
@@ -285,10 +289,9 @@ class PluginPackagingTests(unittest.TestCase):
                     )
                     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
                     header = json.loads(context.splitlines()[1])
-                    # Both files sit at their caps and still arrive in full.
+                    # Both files sit at their caps and still arrive in full; within-cap budgets are omitted.
                     self.assertEqual(header["status"], "ready")
-                    self.assertEqual(header["budgets"]["direction"]["characters"], 1500)
-                    self.assertEqual(header["budgets"]["preferences"]["characters"], 4000)
+                    self.assertNotIn("budgets", header)
                     self.assertIn(prose.strip(), context)
                     size = (
                         -(-len(context.encode("utf-8")) // 4)
@@ -298,7 +301,7 @@ class PluginPackagingTests(unittest.TestCase):
                     # At least 10% of the host limit stays free for other hooks.
                     self.assertLessEqual(size, limit * 0.9, f"{size} {unit}")
 
-            dense = '\"\\\n' * 1160
+            dense = '\"\\\n' * 1350
             (repository / "VISION.md").write_text("# Vision\n" + dense)
             (repository / "MISSION.md").write_text("# Mission\nPurpose.\n")
             (repository / "OBJECTIVE.md").write_text("# Objective\nPurpose.\n")

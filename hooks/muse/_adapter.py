@@ -1,12 +1,49 @@
 """Transport Muse hook input to the existing AgentsMD executables."""
 from __future__ import annotations
 
+import io
 import json
 import os
-import shlex
 from pathlib import Path
-import subprocess
+import runpy
 import sys
+
+
+def _exec_in_process(target: Path, argv: list[str], raw: bytes) -> int:
+    # Fall back to subprocess only if target has a non-Python shebang.
+    try:
+        with target.open("rb") as handle:
+            first_line = handle.readline(128)
+    except OSError:
+        first_line = b""
+    if first_line.startswith(b"#!") and b"python" not in first_line.lower():
+        import subprocess
+        return subprocess.run([str(target), *argv], input=raw, check=False).returncode
+
+    saved_argv = sys.argv
+    saved_stdin = sys.stdin
+    bin_dir = str(target.parent)
+    added_path = bin_dir not in sys.path
+    if added_path:
+        sys.path.insert(0, bin_dir)
+    sys.argv = [str(target), *argv]
+    sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="surrogateescape")
+    try:
+        runpy.run_path(str(target), run_name="__main__")
+        return 0
+    except SystemExit as exit_signal:
+        code = exit_signal.code
+        if code is None:
+            return 0
+        if isinstance(code, int):
+            return code
+        sys.stderr.write(f"{code}\n")
+        return 1
+    finally:
+        sys.argv = saved_argv
+        sys.stdin = saved_stdin
+        if added_path and bin_dir in sys.path:
+            sys.path.remove(bin_dir)
 
 
 def run(event: str, executable: str = "project-direction") -> int:
@@ -38,6 +75,7 @@ def run(event: str, executable: str = "project-direction") -> int:
             if isinstance(tool_input, dict):
                 command = tool_input.get("command")
                 if isinstance(command, list) and all(isinstance(word, str) for word in command):
+                    import shlex
                     tool_input["command"] = shlex.join(command)
             if (isinstance(tool_input, dict)
                     and not isinstance(tool_input.get("command"), str)
@@ -53,9 +91,7 @@ def run(event: str, executable: str = "project-direction") -> int:
             if fallback and (Path(fallback) / "bin" / executable).is_file():
                 target = Path(fallback) / "bin" / executable
                 break
-    arguments = [sys.executable, str(target)]
-    if executable == "project-direction":
-        arguments += ["hook", "--host", "muse"]
-    # Inherit both output streams; in particular exit 2 must retain stderr
-    # because Muse uses that reason to block the tool call.
-    return subprocess.run(arguments, input=raw, check=False).returncode
+    arguments = ["hook", "--host", "muse"] if executable == "project-direction" else []
+    # Run in-process to avoid spawning a second Python interpreter while
+    # preserving stdout, stderr, exit code 2, and sibling path resolution.
+    return _exec_in_process(target, arguments, raw)

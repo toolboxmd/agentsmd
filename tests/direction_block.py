@@ -20,16 +20,86 @@ def block_end(nonce: str) -> str:
     return f"<<<END_AGENTSMD_PROJECT_DIRECTION_V1 {nonce}>>>"
 
 
+def expand_git(raw: dict) -> dict:
+    """Expand compact wire git metadata back to the canonical structured shape."""
+    if isinstance(raw.get("branch"), dict) and "name" in raw["branch"]:
+        return raw
+    b = raw.get("branch")
+    if isinstance(b, str):
+        branch = {"state": "branch", "name": b}
+    elif isinstance(b, dict) and b.get("state") == "detached":
+        branch = {"state": "detached", "name": None}
+    elif isinstance(b, dict):
+        branch = {"state": "unknown", "name": None, "reason": b.get("reason")}
+    else:
+        branch = {"state": "unknown", "name": None, "reason": None}
+
+    h = raw.get("head")
+    if isinstance(h, str):
+        head = {"state": "known", "sha": h}
+    elif isinstance(h, dict):
+        head = {"state": "unknown", "sha": None, "reason": h.get("reason")}
+    else:
+        head = {"state": "unknown", "sha": None, "reason": None}
+
+    u = raw.get("upstream")
+    if isinstance(u, str):
+        upstream = {"state": "known", "ref": u}
+    elif isinstance(u, dict):
+        upstream = {"state": "unknown", "ref": u.get("ref"), "reason": u.get("reason")}
+    elif branch["state"] == "detached":
+        upstream = {"state": "unknown", "ref": None, "reason": "detached_head"}
+    elif branch["state"] != "branch":
+        upstream = {"state": "unknown", "ref": None, "reason": "branch_unknown"}
+    elif head["state"] != "known":
+        upstream = {"state": "unknown", "ref": None, "reason": "head_unknown"}
+    else:
+        upstream = {"state": "unknown", "ref": None, "reason": "not_configured"}
+
+    d = raw.get("divergence")
+    if isinstance(d, dict) and "ahead" in d:
+        divergence = {"state": "known", "ahead": d["ahead"], "behind": d["behind"]}
+    elif isinstance(d, dict):
+        divergence = {"state": "unknown", "ahead": None, "behind": None, "reason": d.get("reason")}
+    elif upstream["state"] != "known":
+        divergence = {"state": "unknown", "ahead": None, "behind": None, "reason": "upstream_unknown"}
+    else:
+        divergence = {"state": "known", "ahead": 0, "behind": 0}
+
+    p = raw.get("project_direction_diff")
+    if isinstance(p, list):
+        diff = {"state": "known", "files": p}
+    elif isinstance(p, dict):
+        diff = {"state": "unknown", "files": None, "reason": p.get("reason")}
+    elif divergence["state"] != "known":
+        diff = {"state": "unknown", "files": None, "reason": "divergence_unknown"}
+    elif divergence["behind"] == 0:
+        diff = {"state": "not_applicable", "files": [], "reason": "upstream_not_ahead_of_head"}
+    else:
+        diff = {"state": "known", "files": []}
+
+    return {
+        "branch": branch,
+        "head": head,
+        "upstream": upstream,
+        "divergence": divergence,
+        "project_direction_diff": diff,
+    }
+
+
 def parse_block(context: str) -> dict:
     """Return the JSON header with each section restored as a content field.
 
     A trailing conversation reminder is not part of the block and is dropped.
+    Compact wire git structs are expanded to the canonical structured shape.
     """
     context = context.removesuffix("\n\n" + REMINDER)
     if not context.startswith(BLOCK_START + "\n"):
         raise ValueError("missing block start")
     header_line, _, rest = context[len(BLOCK_START) + 1 :].partition("\n")
     payload = json.loads(header_line)
+    if isinstance(payload.get("git"), dict):
+        payload["git"] = expand_git(payload["git"])
     nonce = payload.pop("sections", None)
     # With sections, only the end marker carrying the nonce closes the block.
     end = BLOCK_END if nonce is None else block_end(nonce)

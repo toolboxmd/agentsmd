@@ -40,6 +40,7 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|bash|shell|local_shell|exec_command|run_terminal_command|Read|read_file|.*delegate_task|.*t3_thread_launch",
         "hooks": [
           {
             "type": "command",

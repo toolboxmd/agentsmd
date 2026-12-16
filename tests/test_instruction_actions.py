@@ -133,7 +133,7 @@ class InstructionActionTests(unittest.TestCase):
         if not result.stdout:
             return None
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        return json.loads(context.splitlines()[1])["instructions"]["action"]
+        return json.loads(context.splitlines()[1])["instructions"].get("action")
 
     def test_session_start_sha_decides_the_action_on_every_host(self):
         for host in instructions.HARNESSES:
@@ -149,13 +149,14 @@ class InstructionActionTests(unittest.TestCase):
                 if host == "antigravity":
                     self.assertIn("read the canonical global/AGENTS.md in full", action)
                 else:
-                    self.assertEqual(action, UNCHANGED)
+                    # Redundant unchanged boilerplate is omitted on the wire (#327).
+                    self.assertIsNone(action)
                 if host != "grok":
                     self.assertEqual(self.hook(host, later, session), action)
                 if host in ("claude", "codex", "muse"):
                     # A real SessionStart (resume, clear, compact) reloads and re-records.
                     self.source.write_text(f"# Reloaded for {host}\n")
-                    self.assertEqual(self.hook(host, "SessionStart", session), UNCHANGED)
+                    self.assertIsNone(self.hook(host, "SessionStart", session))
             with self.subTest(host=host, state="changed-since-start"):
                 self.source.write_text(f"# Changed for {host}\n")
                 self.assertEqual(self.hook(host, later, session), CHANGED)
@@ -183,11 +184,11 @@ class InstructionActionTests(unittest.TestCase):
             with self.subTest(hosts=(first[0], second[0])):
                 # One cache directory, one session id, different start hashes.
                 for host, start, _ in (first, second):
-                    self.assertEqual(self.hook(host, start, "shared"), UNCHANGED)
+                    self.assertIsNone(self.hook(host, start, "shared"))
                 for host, _, later in (first, second):
-                    # Grok's repeated PreToolUse with an unchanged payload stays silent.
-                    expected = None if host == "grok" else UNCHANGED
-                    self.assertEqual(self.hook(host, later, "shared"), expected)
+                    # Grok's repeated PreToolUse with an unchanged payload stays silent;
+                    # unchanged wire headers omit redundant instructions.action.
+                    self.assertIsNone(self.hook(host, later, "shared"))
                 self.source.write_text(f"# Changed for {first[0]}\n")
                 self.assertEqual(self.hook(first[0], first[2], "shared"), CHANGED)
                 self.other.write_text(f"# Changed for {second[0]}\n")
@@ -198,7 +199,7 @@ class InstructionActionTests(unittest.TestCase):
             self.link("claude", self.source)
             elsewhere = self.root / "elsewhere"
             elsewhere.mkdir()
-            self.assertEqual(self.hook("claude", "SessionStart", "repo"), UNCHANGED)
+            self.assertIsNone(self.hook("claude", "SessionStart", "repo"))
             self.assertEqual(self.hook("claude", "SubagentStart", "repo", cwd=elsewhere), REREAD)
 
 
