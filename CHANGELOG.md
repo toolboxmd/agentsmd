@@ -3,11 +3,17 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.13.0] - 2026-12-16
+
+### Added
+
+- Require a full AGENTS.md read request before acting in another checkout (#320)
+
 ## [17.12.0] - 2026-12-16
 
 ### Added
 
-- Require a full AGENTS.md read request before acting in another checkout
+- Let a project's AGENTS.md merge rule replace the default human approval for final PR merges (#298)
 
 ## [17.11.10] - 2026-12-16
 

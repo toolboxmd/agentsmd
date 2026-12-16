@@ -312,7 +312,9 @@ Authority through routine in-scope steps without asking again.
 
 - A requested GitHub implementation includes Issue updates, an exclusive branch
   and workspace, implementation, proof, versioning, commits, push, and PRs.
-  Final PR merges require human approval for the task and intended base.
+  Final PR merges require human approval for the task and intended base,
+  unless the target repository's `AGENTS.md` lets agents merge; then follow
+  its merge rule.
   Approval to merge or ship carries through routine fixes, retries, and
   follow-up or replacement PRs needed to complete that same task. Changed
   commits, versions, or PR numbers alone do not require another approval.
