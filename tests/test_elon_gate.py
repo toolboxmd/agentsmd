@@ -34,12 +34,12 @@ class ElonGateTests(unittest.TestCase):
         subprocess.run(["git", "init", "--quiet", str(self.cwd)], check=True)
         self.env = {k: v for k, v in os.environ.items() if k not in ("GROK_HOOK_NAME", "AGENTSMD_HOST")}
 
-    def hook(self, tool_input: object, host: str = "claude", env: dict[str, str] | None = None,
+    def hook(self, tool_input: object, host: str | None = "claude", env: dict[str, str] | None = None,
              **extra: object) -> subprocess.CompletedProcess[str]:
         event = {"hook_event_name": "PreToolUse", "cwd": str(self.cwd), "session_id": "s",
                  "tool_input": tool_input, **extra}
         return subprocess.run(
-            [str(LOADER), "hook", "--host", host], input=json.dumps(event),
+            [str(LOADER), "hook", *(["--host", host] if host else [])], input=json.dumps(event),
             capture_output=True, text=True, env={**self.env, **(env or {})}, check=False,
         )
 
@@ -76,6 +76,40 @@ class ElonGateTests(unittest.TestCase):
                         self.assertIn(f"Read {root}/AGENTS.md in full", result.stderr)
             self.assertEqual(self.hook({"command": "cat other/AGENTS.md"}).returncode, 0)
         self.assertIn("Elon record", self.hook({"command": "cd other && gh issue create"}).stderr)
+
+    def test_target_claude_read_contract(self):
+        rules = self.other_repo() / "AGENTS.md"
+        action = {"command": "gh pr merge 1364 -R org/other"}
+        read = {"file_path": str(rules)}
+        cat = f"cat {rules}"
+        cases = [
+            (31293, "Bash", {"command": cat}, False),
+            (30001, "Bash", {"command": cat}, False),
+            (30000, "Bash", {"command": cat}, True),
+            (31293, "Read", read, True),
+            (100, "Read", dict(read, offset=1), False),
+            (100, "Read", dict(read, limit=1), False),
+            (100, "Read", dict(read, range=[1, 2]), False),
+            (100, "Bash", {"command": f"head {rules}"}, False),
+            (100, "Bash", {"command": f"sed -n 1,2p {rules}"}, False),
+            (100, "Bash", {"command": cat + " | head"}, False),
+            (100, "Bash", {"command": cat + " >/dev/null"}, False),
+            (100, "Bash", {"command": "false && " + cat}, False),
+        ]
+        # The shared plugin manifest invokes the hook without --host.
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.cwd)
+        for host in ("claude", None):
+            for index, (size, tool, args, unlocks) in enumerate(cases):
+                with self.subTest(host=host, size=size, args=args):
+                    rules.write_text("x" * size)
+                    session = f"{host}-{index}"
+                    result = self.hook(args, host, tool_name=tool, session_id=session)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    retry = self.hook(action, host, tool_name="Bash", session_id=session)
+                    self.assertEqual(retry.returncode, 0 if unlocks else 2, retry.stderr)
+                    if not unlocks and size > 30000:
+                        self.assertIn("Read tool", retry.stderr)
+                        self.assertIn("without offset", retry.stderr)
 
     def test_target_partial_read_session_and_head(self):
         root = self.other_repo()

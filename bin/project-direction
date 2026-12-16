@@ -1426,9 +1426,13 @@ def action_root(words: list[str], directory: Path) -> Path | None:
     return git_root(str(directory))
 
 
+CLAUDE_BASH_LIMIT = 30_000  # Larger outputs are persisted with only a preview.
+
+
 class TargetRules:
     """PreToolUse can observe a request for the entire file, not its result."""
     def __init__(self, harness: str, session: str, cwd: Path):
+        self.claude_limit = harness == "claude"
         self.session = "target-rules:" + json.dumps([harness, session])
         self.cwd = Path(cached_value(self.session, "start") or cwd)
 
@@ -1440,7 +1444,7 @@ class TargetRules:
         except OSError:
             pass  # The direction loader reports unavailable session storage.
 
-    def check(self, root: Path | None, *, reading: bool = False) -> str | None:
+    def check(self, root: Path | None, *, read_tool: str | None = None) -> str | None:
         if root is None or root == git_root(str(self.cwd)):
             return None
         rules = root / "AGENTS.md"
@@ -1449,16 +1453,28 @@ class TargetRules:
         key = self.session + ":" + str(root)
         head = run_git(root, "rev-parse", "--verify", "HEAD")
         try:
-            digest = hashlib.sha256(rules.read_bytes()).hexdigest()
+            content = rules.read_bytes()
+            # Claude Code counts JavaScript string units. Bind the decision
+            # to the same bytes as the digest, including for non-ASCII files.
+            preview = self.claude_limit and len(
+                content.decode("utf-8", errors="replace").encode("utf-16-le")
+            ) > 2 * CLAUDE_BASH_LIMIT
+            digest = hashlib.sha256(content).hexdigest()
             value = (head.stdout.strip() if head else "") + ":" + digest
-            if reading:
+            if preview:
+                value += ":unrestricted-read"
+                if read_tool == "cat":
+                    return None
+            if read_tool:
                 write_cached(key, "read", value)
                 return None
             if cached_value(key, "read") == value:
                 return None
         except OSError as error:
             return f"AgentsMD blocked: cannot verify {rules}: {error}"
-        return f"AgentsMD blocked: Read {rules} in full, then run the same call again."
+        method = ("use the Read tool without offset, limit or range"
+                  if preview else f"run `cat {shlex.quote(str(rules))}` on its own")
+        return f"AgentsMD blocked: Read {rules} in full ({method}), then run the same call again."
 
     def tool(self, tool: str, args: dict, directory: Path) -> str | None:
         if tool.endswith(("delegate_task", "t3_thread_launch")):
@@ -1475,6 +1491,7 @@ class TargetRules:
                     return self.check(git_root(resolve(directory, project)))
                 return self.check(github_repo(directory, project))
         path = None
+        read_tool = "Read"
         if tool.lower() in ("read", "read_file") and not args.keys() & {
                 "offset", "limit", "range", "start_line", "end_line", "pages"}:
             path = args.get("file_path") or args.get("filePath") or args.get("path")
@@ -1486,10 +1503,11 @@ class TargetRules:
                     words.pop(1)
                 if len(words) == 2 and words[0] in ("cat", "/bin/cat"):
                     path = words[1]
+                    read_tool = "cat"
         if isinstance(path, str) and Path(path).name == "AGENTS.md":
             parent = Path(resolve(directory, path)).parent.resolve()
             if git_root(str(parent)) == parent:
-                return self.check(parent, reading=True)
+                return self.check(parent, read_tool=read_tool)
         return None
 
 
@@ -1695,12 +1713,15 @@ def run_hook(harness: str = "codex", require_unambiguous: bool = False) -> int:
             "SubagentStart, or PreToolUse"
         )
     event = event_value
+    # The unqualified shared plugin command can be Claude Code. Apply its
+    # Bash limit without changing harness selection for direction delivery.
+    gate_harness = "claude" if require_unambiguous and os.environ.get("CLAUDE_PROJECT_DIR") else harness
     session = event_input.get("session_id")
     if (event == "SessionStart" or (event == "PreToolUse" and harness == "grok")) and (
             isinstance(session, str) and session and cwd_value):
-        TargetRules(harness, session, Path(cwd_value)).start()
+        TargetRules(gate_harness, session, Path(cwd_value)).start()
     if event == "PreToolUse":
-        blocked = tool_gate(event_input, cwd_value, harness)
+        blocked = tool_gate(event_input, cwd_value, gate_harness)
         if blocked is not None:
             sys.stderr.write(blocked + "\n")
             return 2
