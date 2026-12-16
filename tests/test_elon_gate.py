@@ -49,6 +49,107 @@ class ElonGateTests(unittest.TestCase):
         for field in missing:
             self.assertIn(field, result.stderr.split("Missing or empty:", 1)[1])
 
+    def other_repo(self) -> Path:
+        self.env.update(HOME=str(self.cwd), AGENTSMD_PROJECT_DIRECTION_DATA=str(self.cwd))
+        root = self.cwd / "other"
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
+                        "git@github.com:org/other.git"], check=True)
+        (root / "AGENTS.md").write_text("rules\n" * 200)
+        return root
+
+    def test_target_actions_and_retry(self):
+        root = self.other_repo()
+        body = shlex.quote(RECORD)
+        actions = ["gh pr merge 1 -R org/other", "gh --repo=org/other pr edit 2",
+                   "gh pr review https://github.com/org/other/pull/2",
+                   f"gh pr create -Rorg/other -b {body}", f"cd other && gh issue create -b {body}",
+                   "gh issue edit 1 --repo org/other", "gh issue close 1 -R org/other",
+                   "gh release create v1 -R org/other", "git -C other commit",
+                   "cd other && git push"]
+        for code in (2, 0):
+            for command in actions:
+                with self.subTest(command=command, code=code):
+                    result = self.hook({"command": command})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code:
+                        self.assertIn(f"Read {root}/AGENTS.md in full", result.stderr)
+            self.assertEqual(self.hook({"command": "cat other/AGENTS.md"}).returncode, 0)
+        self.assertIn("Elon record", self.hook({"command": "cd other && gh issue create"}).stderr)
+
+    def test_target_partial_read_session_and_head(self):
+        root = self.other_repo()
+        action = {"command": "git push", "workdir": str(root)}
+        for command in ("head other/AGENTS.md", "sed -n 1,150p other/AGENTS.md",
+                        "cat other/AGENTS.md | head", "cat other/AGENTS.md >/dev/null",
+                        "false && cat other/AGENTS.md"):
+            self.assertEqual(self.hook({"command": command}).returncode, 0)
+            self.assertEqual(self.hook(action).returncode, 2)
+        read = {"file_path": str(root / "AGENTS.md")}
+        self.hook(dict(read, offset=1, limit=150), tool_name="Read")
+        self.assertEqual(self.hook(action).returncode, 2)
+        self.hook(read, tool_name="Read")
+        self.assertEqual(self.hook(action).returncode, 0)
+        self.assertEqual(self.hook(action, session_id="new").returncode, 2)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c",
+                        "user.email=t@example.org", "commit", "--allow-empty", "-qm", "next"], check=True)
+        self.assertEqual(self.hook(action).returncode, 2)
+
+    def test_target_persistent_cd_and_dirty_rules(self):
+        root = self.other_repo()
+        self.assertEqual(self.hook({}, hook_event_name="SessionStart").returncode, 0)
+        action = {"command": "git push"}
+        self.assertEqual(self.hook(action, cwd=str(root)).returncode, 2)
+        self.hook({"command": "cat AGENTS.md"}, cwd=str(root))
+        self.assertEqual(self.hook(action, cwd=str(root)).returncode, 0)
+        (root / "AGENTS.md").write_text("changed")
+        self.assertEqual(self.hook(action, cwd=str(root)).returncode, 2)
+
+    def test_target_launch(self):
+        import sqlite3
+        root = self.other_repo()
+        data = self.cwd / ".t3/userdata"
+        data.mkdir(parents=True)
+        db = sqlite3.connect(data / "chromeria-v2.sqlite")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE projection_projects(project_id, workspace_root, deleted_at)")
+        db.execute("INSERT INTO projection_projects VALUES ('opaque', ?, NULL)", (str(root),))
+        db.commit()
+        for code in (2, 0):
+            for tool in ("delegate_task", "mcp__t3_code__t3_thread_launch"):
+                for args in ({"projectId": "opaque"}, {"workspaceStrategy": {
+                        "type": "existing_worktree", "worktreePath": str(root)}}):
+                    self.assertEqual(self.hook(args, tool_name=tool).returncode, code)
+            self.hook({"command": "cat other/AGENTS.md"})
+
+    def test_target_exemptions(self):
+        root = self.other_repo()
+        (self.cwd / "AGENTS.md").write_text("own")
+        for command in ("git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
+                        "grep rules other/AGENTS.md", "gh release list -R org/other"):
+            self.assertEqual(self.hook({"command": command}).returncode, 0)
+        (root / "AGENTS.md").unlink()
+        self.assertEqual(self.hook({"command": "git -C other push"}).returncode, 0)
+
+    def test_target_hosts(self):
+        self.other_repo()
+        for host in ("codex", "claude", "grok", "opencode", "antigravity", "muse"):
+            with self.subTest(host=host):
+                action = {"command": "git -C other push"}
+                self.assertEqual(self.hook(action, host).returncode, 2)
+                self.hook({"command": "cat other/AGENTS.md"}, host)
+                self.assertEqual(self.hook(action, host).returncode, 0)
+
+    @unittest.skipIf(NODE is None, "node is not on PATH")
+    def test_target_opencode(self):
+        self.other_repo()
+        for api in ("v1", "v2"):
+            self.env["AGENTSMD_PROJECT_DIRECTION_DATA"] = str(self.cwd / api)
+            command = "git -C other push"
+            self.assertIn("blocked:", self.opencode_gate(PLUGIN, command, api))
+            self.assertEqual(self.opencode_gate(PLUGIN, "cat other/AGENTS.md", api), "allowed")
+            self.assertEqual(self.opencode_gate(PLUGIN, command, api), "allowed")
+
     def test_blocks_issue_without_record_and_names_every_field(self) -> None:
         result = self.hook({"command": 'gh issue create --title x --body "hello"'}, tool_name="Bash")
         self.assertBlocked(result, "Requirements and who asked", "Deleted", "Bottleneck", "Checked myself")
