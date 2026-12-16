@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.13.2] - 2026-12-16
+
+### Changed
+
+- Define unfinished in the final reply as only blocked, user-owned or out-of-scope steps, and require doing every other step of the requested outcome first (#323)
+
 ## [17.13.1] - 2026-12-16
 
 ### Changed

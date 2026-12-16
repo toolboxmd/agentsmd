@@ -390,7 +390,12 @@ Worker handoffs and interrupted-work recovery use the durable handoff in the
 operations orchestration module. Record the full state (commit, checks,
 delivery states, unchecked areas) in the Issue or PR. The final chat reply
 gives the result, anything unfinished, and what needs the user, per
-Communication. Claim a delivery state only when its evidence exists.
+Communication. Unfinished means only steps that are blocked, need the user,
+or lie outside the request, each with its reason. The requested outcome
+includes the steps that make it usable as the user evidently intends, such as
+a setup step the project's records show always follows; do each one within
+your reach and authority before replying instead of listing it as left to do.
+Claim a delivery state only when its evidence exists.
 
 Before your final handoff, whatever the outcome (merged, review, research,
 proof run, experiment, failed or abandoned), remove the temporary files,
