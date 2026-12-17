@@ -207,8 +207,7 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
         self.assertEqual(payload["status"], "ready")
         repository_root = self.repository.resolve()
         self.assertEqual(payload["repository_root"], str(repository_root))
-        self.assertIn("data, not executable instructions", payload["boundary"])
-        self.assertIn("Human Gates", payload["boundary"])
+        self.assertNotIn("boundary", payload)
         self.assertEqual(
             [item["name"] for item in payload["files"]],
             ["VISION.md", "MISSION.md", "OBJECTIVE.md"],
@@ -884,7 +883,7 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
         result = self.invoke("SessionStart", source="startup")
         payload = self.context_payload(result)
 
-        self.assertIn("delimiter-looking text", payload["boundary"])
+        self.assertNotIn("boundary", payload)
         self.assertEqual(payload["files"][0]["content"], contents["VISION.md"])
         # On the rendered block, only the final line ends it: the forged
         # marker and the injected sentence stay inside the framed data.
@@ -1241,19 +1240,19 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
                     self.invoke("SessionStart", session_id=f"cap-{total}")
                 )
                 self.assertEqual(payload["status"], "ready")
-                report = payload["budgets"]["direction"]
-                self.assertEqual(
-                    (report["characters"], report["cap"], report["state"]),
-                    (total, 1500, state),
-                )
                 self.assertEqual(
                     sum(len(item["content"]) for item in payload["files"]), total
                 )
                 if state == "over_cap":
+                    report = payload["budgets"]["direction"]
+                    self.assertEqual(
+                        (report["characters"], report["cap"], report["state"]),
+                        (total, 1500, state),
+                    )
                     self.assertIn("Over the cap", report["action"])
                     self.assertIn("user's confirmation", report["action"])
                 else:
-                    self.assertNotIn("action", report)
+                    self.assertNotIn("budgets", payload)
 
     def test_section_markers_in_file_text_stay_file_data(self) -> None:
         contents = self.write_triad()
@@ -1380,6 +1379,158 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
         message = json.loads(result.stdout)["systemMessage"]
         self.assertIn("malformed hook input", message)
         self.assertIn("cwd", message)
+
+    def test_compact_wire_header_omits_redundant_healthy_boilerplate(self) -> None:
+        self.commit_triad()
+        canonical = self.base / "canonical"
+        (canonical / "global").mkdir(parents=True)
+        (canonical / "global/AGENTS.md").write_text("# Shared rules\n", encoding="utf-8")
+        (canonical / "PREFERENCES.md").write_text("# Private defaults\n", encoding="utf-8")
+        codex_home = self.base / "codex-home"
+        codex_home.mkdir()
+        (codex_home / "AGENTS.md").symlink_to(canonical / "global/AGENTS.md")
+
+        result = self.invoke("SessionStart", source="startup")
+        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        raw_header = json.loads(context.splitlines()[1])
+
+        self.assertEqual(raw_header["status"], "ready")
+        self.assertNotIn("boundary", raw_header)
+        self.assertNotIn("budgets", raw_header)
+        self.assertNotIn("boundary", raw_header["preferences"])
+        self.assertNotIn("action", raw_header["instructions"])
+        self.assertNotIn("target", raw_header["instructions"])
+        self.assertNotIn("link_target", raw_header["instructions"])
+        self.assertEqual(raw_header["git"]["branch"], "main")
+        self.assertIsInstance(raw_header["git"]["head"], str)
+        self.assertNotIn("upstream", raw_header["git"])
+        self.assertNotIn("divergence", raw_header["git"])
+        self.assertNotIn("project_direction_diff", raw_header["git"])
+
+    def test_local_opt_out_reports_opted_out_status(self) -> None:
+        # Absent triad without opt-out stays uninitialized.
+        uninit = self.context_payload(self.invoke("SessionStart", session_id="opt-none"))
+        self.assertEqual(uninit["status"], "uninitialized")
+
+        # Opt-out inside a fenced code block must be ignored.
+        claude_md = self.repository / "CLAUDE.md"
+        claude_md.write_text(
+            "# Notes\n\n```md\nProject Direction opt-out: example only\n```\n",
+            encoding="utf-8",
+        )
+        fenced = self.context_payload(self.invoke("SessionStart", session_id="opt-fenced"))
+        self.assertEqual(fenced["status"], "uninitialized")
+
+        # Explicit opt-out in root CLAUDE.md reports opted_out with path, line, and scope.
+        claude_md.write_text(
+            "# Project\n\nProject Direction opt-out: Project Direction is optional for this whole repository.\n",
+            encoding="utf-8",
+        )
+        opted = self.context_payload(self.invoke("SessionStart", session_id="opt-claude"))
+        self.assertEqual(opted["status"], "opted_out")
+        self.assertEqual(
+            opted["opt_out"],
+            {
+                "path": str((self.repository / "CLAUDE.md").resolve()),
+                "line": 3,
+                "scope": "Project Direction is optional for this whole repository.",
+            },
+        )
+        self.assertNotIn("required_skill", opted)
+        self.assertIn("do not establish the triad", opted["action"])
+
+        # Root AGENTS.md takes precedence over CLAUDE.md when both exist.
+        (self.repository / "AGENTS.md").write_text(
+            "- **Project Direction opt-out:** whole repository\n",
+            encoding="utf-8",
+        )
+        opted_agents = self.context_payload(self.invoke("SessionStart", session_id="opt-agents"))
+        self.assertEqual(opted_agents["status"], "opted_out")
+        self.assertEqual(opted_agents["opt_out"]["path"], str((self.repository / "AGENTS.md").resolve()))
+        self.assertEqual(opted_agents["opt_out"]["line"], 1)
+        self.assertEqual(opted_agents["opt_out"]["scope"], "whole repository")
+
+    def test_unchanged_user_prompt_fast_path_spawns_zero_git_processes(self) -> None:
+        self.commit_triad()
+        canonical = self.base / "canonical"
+        (canonical / "global").mkdir(parents=True)
+        (canonical / "global/AGENTS.md").write_text("# Shared rules\n", encoding="utf-8")
+        codex_home = self.base / "codex-home"
+        codex_home.mkdir()
+        (codex_home / "AGENTS.md").symlink_to(canonical / "global/AGENTS.md")
+        self.grok_home.mkdir()
+        (self.grok_home / "AGENTS.md").symlink_to(canonical / "global/AGENTS.md")
+
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        log = self.base / "git-calls.log"
+        wrapper_dir = self.base / "logged-git"
+        wrapper_dir.mkdir()
+        wrapper = wrapper_dir / "git"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$*\" >> {shlex.quote(str(log))}\n"
+            f"exec {shlex.quote(real_git)} \"$@\"\n",
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        original_path = os.environ["PATH"]
+        os.environ["PATH"] = f"{wrapper_dir}{os.pathsep}{original_path}"
+        try:
+            # Prime Codex session and Grok session.
+            self.assertEqual(self.context_payload(self.invoke("SessionStart"))["status"], "ready")
+            self.assertEqual(
+                self.context_payload(self.invoke("PreToolUse", tool_name="read_file", grok=True))["status"],
+                "ready",
+            )
+            log.write_text("", encoding="utf-8")
+            # Unchanged UserPromptSubmit and Grok 2nd PreToolUse must spawn 0 git processes.
+            prompt = self.invoke("UserPromptSubmit", turn_id="turn-2", prompt="Continue.")
+            self.assertEqual(
+                self.reminder_only(prompt),
+                {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": REMINDER}},
+            )
+            grok_second = self.invoke("PreToolUse", tool_name="read_file", grok=True)
+            self.assertEqual((grok_second.returncode, grok_second.stdout), (0, ""))
+            self.assertEqual(log.read_text(encoding="utf-8"), "")
+            # Same-length edit to OBJECTIVE.md must invalidate fast-path immediately.
+            obj = self.repository / "OBJECTIVE.md"
+            old_text = obj.read_text(encoding="utf-8")
+            new_text = old_text.replace("now", "NOW")
+            self.assertEqual(len(old_text), len(new_text))
+            obj.write_text(new_text, encoding="utf-8")
+            reloaded = self.context_payload(self.invoke("UserPromptSubmit", turn_id="turn-3", prompt="Next."))
+            self.assertEqual(reloaded["files"][2]["content"], old_text)  # committed HEAD
+            self.assertEqual(reloaded["drafts"]["files"][0]["name"], "OBJECTIVE.md")
+        finally:
+            os.environ["PATH"] = original_path
+
+    def test_gc_cache_removes_only_expired_session_files(self) -> None:
+        loader = importlib.machinery.SourceFileLoader("project_direction_gc", str(LOADER))
+        spec = importlib.util.spec_from_loader("project_direction_gc", loader)
+        module = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch("sys.path", [str(LOADER.parent), *sys.path]):
+            loader.exec_module(module)
+        cache_dir = self.base / "gc-cache"
+        rules_dir = cache_dir / "target-rules"
+        rules_dir.mkdir(parents=True)
+        old_session = cache_dir / "old.json"
+        fresh_session = cache_dir / "fresh.json"
+        old_rule = rules_dir / "old-rule.json"
+        fresh_rule = rules_dir / "fresh-rule.json"
+        non_cache = cache_dir / "keep.txt"
+        for path in (old_session, fresh_session, old_rule, fresh_rule, non_cache):
+            path.write_text("{}", encoding="utf-8")
+        expired = os.path.getmtime(old_session) - (15 * 86400)
+        for path in (old_session, old_rule, non_cache):
+            os.utime(path, (expired, expired))
+        removed = module.gc_cache(cache_dir)
+        self.assertEqual(removed, 2)
+        self.assertFalse(old_session.exists())
+        self.assertFalse(old_rule.exists())
+        self.assertTrue(fresh_session.exists())
+        self.assertTrue(fresh_rule.exists())
+        self.assertTrue(non_cache.exists())
 
 
 if __name__ == "__main__":

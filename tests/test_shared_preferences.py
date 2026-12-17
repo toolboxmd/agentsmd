@@ -237,9 +237,7 @@ class SharedPreferencesTests(unittest.TestCase):
             payload = self.hook(event, source='compact')
             self.assertEqual(payload['preferences']['content'], self.private.read_text())
             self.assertNotIn('content', payload['instructions'])
-            self.assertEqual(payload['instructions']['action'],
-                             'The canonical global/AGENTS.md is unchanged since this session '
-                             'started (same SHA-256). Nothing is needed.')
+            self.assertNotIn('action', payload['instructions'])
         self.source.write_text('# New shared contract\n')
         changed = self.hook()
         self.assertEqual(changed['instructions']['action'],
@@ -276,14 +274,14 @@ class SharedPreferencesTests(unittest.TestCase):
                 self.private.write_text('é' * length, encoding='utf-8')
                 payload = self.hook('SessionStart')
                 self.assertEqual(payload['preferences']['content'], 'é' * length)
-                report = payload['budgets']['preferences']
-                self.assertEqual((report['characters'], report['cap'], report['state']),
-                                 (length, 4000, state))
                 if state == 'over_cap':
+                    report = payload['budgets']['preferences']
+                    self.assertEqual((report['characters'], report['cap'], report['state']),
+                                     (length, 4000, state))
                     self.assertIn('Over budget', report['action'])
                     self.assertIn('PREFERENCES.md', report['action'])
                 else:
-                    self.assertNotIn('action', report)
+                    self.assertNotIn('budgets', payload)
 
     def test_preferences_never_silently_truncated_or_replaced_by_example(self):
         self.install()

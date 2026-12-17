@@ -339,6 +339,25 @@ class LiveCheckoutGuardTests(unittest.TestCase):
         self.assertEqual(instructions["status"], "source-checkout-off-release")
         self.assertIn("switch main", instructions["action"])
 
+    def test_concurrent_guard_checkout_restores_without_lock_collision(self) -> None:
+        import concurrent.futures
+
+        self.merged_branch()
+
+        def run_guard() -> dict[str, object]:
+            return instructions.guard_checkout(instructions.inspect_target(self.target))
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            reports = list(pool.map(lambda _: run_guard(), range(4)))
+        for report in reports:
+            self.assertTrue(report["healthy"], report)
+            self.assertIn(report["status"], {"source-checkout-restored", "valid-stable-link"})
+        self.assertEqual(self.git(self.clone, "branch", "--show-current"), "main")
+        self.assertEqual(
+            self.git(self.clone, "rev-parse", "HEAD"),
+            self.git(self.clone, "rev-parse", "origin/main"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

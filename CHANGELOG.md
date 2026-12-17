@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.0] - 2026-12-16
+
+### Added
+
+- Optimize hook latency, eliminate Antigravity Turn-1 double injection, compact wire header, support local opt-outs (#275), fix Codex inspect (#291), and add core size cap (#327)
+
 ## [17.13.2] - 2026-12-16
 
 ### Changed

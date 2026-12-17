@@ -254,6 +254,17 @@ class GlobalInstructionsTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), original)
         self.assertFalse((self.source.parent / "agentsmd-backups").exists())
 
+    def test_global_contract_stays_within_byte_cap(self) -> None:
+        # Guard against silent token-overhead ratcheting in global/AGENTS.md (#327).
+        cap_bytes = 24_576
+        contract = ROOT / "global/AGENTS.md"
+        actual = len(contract.read_bytes())
+        self.assertLessEqual(
+            actual,
+            cap_bytes,
+            f"global/AGENTS.md is {actual} bytes, exceeding the {cap_bytes}-byte cap (#327).",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

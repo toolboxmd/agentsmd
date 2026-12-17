@@ -195,14 +195,14 @@ class MuseTests(unittest.TestCase):
     def test_lifecycle_delivery_and_original_session_hash(self):
         first = self.context(self.call("session-start"))
         self.assertEqual(first["status"], "ready")
-        self.assertIn("unchanged", first["instructions"]["action"])
+        self.assertNotIn("action", first["instructions"])
         self.assert_reminder_only(self.call("user-prompt-submit"))
         self.assertEqual(self.context(self.call("subagent-start"))["status"], "ready")
         self.source.write_text("# Changed contract\n")
         changed = self.context(self.call("user-prompt-submit"))
         self.assertIn("changed since", changed["instructions"]["action"])
         self.assert_reminder_only(self.call("user-prompt-submit"))
-        self.assertIn("unchanged", self.context(self.call("session-start"))["instructions"]["action"])
+        self.assertNotIn("action", self.context(self.call("session-start"))["instructions"])
 
     def test_pretooluse_gate_blocks_and_allows_without_direction(self):
         for kind in ("issue", "pr"):
@@ -241,7 +241,7 @@ class MuseTests(unittest.TestCase):
             self.assertEqual(self.context(result)["status"], "ready")
 
     def test_quoted_context_falls_back_for_muse_encoded_stdout_only(self):
-        dense = '\"\\\n' * 1160
+        dense = '\"\\\n' * 1350
         (self.repository / "VISION.md").write_text("# Vision\n" + dense)
         (self.source.parent.parent / "PREFERENCES.md").write_text("# Preferences\n" + dense)
         for args in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "fixture"]):

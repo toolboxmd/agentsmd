@@ -9,7 +9,12 @@ is narrower than the Mission and broader than an individual request, task, Issue
 
 ## Load and retain
 
-Honor explicit local opt-outs only for their stated scope. Otherwise keep all
+Honor explicit local opt-outs only for their stated scope. Declare a local
+opt-out as a line in root `AGENTS.md` or `CLAUDE.md` (outside fenced code
+blocks) with the exact prefix `Project Direction opt-out: <scope>`. When the
+triad is absent and that line is present, the loader reports `status: "opted_out"`
+with its source path, line number, and scope instead of `uninitialized`; do not
+establish the triad for that scope. Otherwise keep all
 three complete current files in context at task/subagent start and after context
 loss, before discussion, research, planning, specification, Issue creation,
 implementation, review, or delivery. Until loaded, the task is not initialized.
