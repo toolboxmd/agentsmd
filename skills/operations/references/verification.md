@@ -77,9 +77,12 @@ consecutive review rounds produce `blocking` findings in the same area, stop
 patching in place: split that part into its own Issue or redesign it, and
 report to the user.
 
-On GitHub, record the verdict as commit status `review/independent` on the
-exact reviewed SHA through the repository's authenticated `gh` account. The
-reviewer posts it. When the reviewer cannot write, the planner posts `pending`
+For authorized delivery reviews on GitHub, record the verdict as commit status
+`review/independent` on the exact reviewed SHA through the repository's
+authenticated `gh` account. Read-only standalone audits and user-requested
+read-only reviews MUST NOT post GitHub PR comments, reviews, or commit statuses
+unless explicitly authorized. For authorized delivery reviews, the reviewer
+posts the status. When the reviewer cannot write, the planner posts `pending`
 at dispatch and relays the reviewer's findings and verdict unchanged, as the
 comment and the status. Post `pending` when review starts, linking the PR.
 When it ends, first publish the findings as a PR comment or review, then post
@@ -102,7 +105,7 @@ A deterministically generated promotion PR may use generated-scope validation on
 when a trusted generator reproduces its exact diff from reviewed inputs, all changes
 lie within declared generated paths, and exact-candidate validation proves this.
 Authored changes retain review. Before applying review fixes to dependent layers,
-read [orchestration](orchestration.md) in full for the stack-fix procedure.
+read [PR stacks](pr-stacks.md) in full for the stack-fix procedure.
 
 ## Machines and complete coverage
 
@@ -113,10 +116,10 @@ serve only authorized trusted-artifact activation, health checks, and rollback;
 never run untrusted PR code there.
 
 The complete merge gate covers the whole merge unit. The complete release gate
-binds coverage and identity to the exact release SHA. Before declaring/reusing
-scoped proof, read [its contract](scoped-proof.md) in full: a trusted explicit
+binds coverage and identity to the exact release SHA. A trusted explicit
 Project policy may combine unaffected complete-baseline coverage with current
-affected/artifact proof. Ordinary changed-scope checks remain feedback. Unsupported
+affected/artifact proof (see `bin/scoped_proof.py` and the repository's
+scoped-proof documentation). Ordinary changed-scope checks remain feedback. Unsupported
 scope stops with a reason; explicitly choose complete proof. Report executed,
 reused, and unverified coverage separately. Retain independent review and fresh
 external-state checks.

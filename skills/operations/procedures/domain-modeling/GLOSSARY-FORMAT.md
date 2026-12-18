@@ -50,10 +50,3 @@ When multiple distinct domains need separate language, create a root
 ```
 
 If the relevant domain is unclear, ask before writing.
-
-## Legacy fallback
-
-Legacy `CONTEXT.md` and `CONTEXT-MAP.md` files may be read only when their
-new-name replacements are absent. They are migration inputs, not write
-targets. Write all resolved language to `GLOSSARY.md` or
-`GLOSSARY-MAP.md`.

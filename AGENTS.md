@@ -4,8 +4,7 @@ Before work in this repository, read `global/AGENTS.md` in full and apply it as 
 baseline.
 
 - The global contract lives in `global/AGENTS.md` and is edited there.
-- Record released outcomes in `CHANGELOG.md`. Use `STATUS.md` only for the
-  current snapshot defined by `global/AGENTS.md`.
+- Record released outcomes in `CHANGELOG.md`.
 - Final PR merges stay with the user. After the user merges, Delivery
   Authority for this repository includes, without another prompt: the
   resulting GitHub release through the release workflow, and installing that

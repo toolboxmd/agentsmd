@@ -191,16 +191,6 @@ class RepositoryReconciliationContractTests(unittest.TestCase):
             "candidate ID, exact target, branch, commit, owning Issue and pull "
             "request, expected states, action, force flag, and branch-deletion "
             "flag",
-            "approval record carries a canonical SHA-256 over that exact "
-            "target, action, force=false, and branch-deletion=false",
-            "Each request and pending or completed mutation must repeat and "
-            "match the approved values and digest",
-            "Load that recorded approval from its durable approval evidence "
-            "separately from mutable execution, recovery, and restoration "
-            "claims",
-            "Select the durable approval record and its expected byte digest "
-            "outside the mutable workflow input; the workflow cannot supply "
-            "or replace either value",
             "recover without notifying the user or requesting another approval",
             "authoritative event history proves every precondition held "
             "continuously",

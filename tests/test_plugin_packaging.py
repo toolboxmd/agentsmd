@@ -100,7 +100,7 @@ class PluginPackagingTests(unittest.TestCase):
                     "docs/opencode.md",
                     "docs/musecode.md",
                     "docs/antigravity.md",
-                    "skills/operations/references/scoped-proof.md",
+                    "docs/scoped-proof.md",
                     "skills/operations/procedures/project-direction/references/context.md",
                 ],
                 "requirements": [
@@ -111,7 +111,9 @@ class PluginPackagingTests(unittest.TestCase):
                     "skills/operations/references/delivery.md",
                     "skills/operations/references/finalization.md",
                     "skills/operations/references/implementation.md",
+                    "skills/operations/references/issue-disposition.md",
                     "skills/operations/references/orchestration.md",
+                    "skills/operations/references/pr-stacks.md",
                     "skills/operations/references/reconciliation.md",
                     "skills/operations/references/repository-setup.md",
                     "skills/operations/references/verification.md",
@@ -429,12 +431,12 @@ class PluginPackagingTests(unittest.TestCase):
             "tests/test_repository_reconciliation_contract.py",
             "tests/fixtures/specify_workflow_cases.json",
 
-            "skills/operations/procedures/elon-method/evals/procedure-selection.json",
+            "tests/fixtures/evals/elon-method/procedure-selection.json",
             "skills/operations/procedures/elon-method/references/first-principles.md",
             "skills/operations/procedures/elon-method/references/idiot-index.md",
             "skills/operations/procedures/elon-method/references/current-constraint.md",
             "skills/operations/procedures/elon-method/references/algorithm.md",
-            "skills/operations/procedures/elon-method/references/marketplace-project-record-regression.md",
+            "docs/marketplace-project-record-regression.md",
 
             ".toolboxmd/delivery.json",
             "schemas/delivery-v1.schema.json",

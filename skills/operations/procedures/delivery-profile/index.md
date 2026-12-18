@@ -12,8 +12,7 @@ or delivery state.
 2. Locate executable `bin/delivery-profile` in the canonical AgentsMD installation
    resolved from the native global instruction link. A full plugin package also
    contains it at `../../../../bin/delivery-profile` relative to this procedure
-   directory. A copied Model Router kit need not contain executables. Report a
-   missing loader and stop.
+   directory. Report a missing loader and stop.
 3. If `.toolboxmd/delivery.json` is absent, record no declared deltas and finish.
    Otherwise run `bin/delivery-profile load --root "$PROJECT_ROOT" --json`.
    Require one structured `valid` or `invalid` result for the exact path.
@@ -31,7 +30,8 @@ Keep v1 narrow: `commands` names changed-scope, complete, and release proof;
 loader with fixtures for each new valid/invalid boundary. Shared decisions belong
 in the core, procedures in Operations. Add fields only for genuine Project variation.
 
-When declaring or reusing scoped proof, read [its contract](../../references/scoped-proof.md) in full.
+When declaring or reusing scoped proof, validate it with `bin/scoped_proof.py`
+and the repository's scoped-proof documentation.
 Keep the scope map outside v1 and bind command lanes to a trusted Project adapter.
 Finish only when it identifies complete baseline, frozen candidate, separately
 trusted policy, authenticated execution, and current input assumptions, or explains

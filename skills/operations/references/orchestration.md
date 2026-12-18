@@ -1,29 +1,11 @@
-
 # Orchestration and dependencies
 
-## One final approval PR
+For Issue filing, handoff, or stopping work on an open Issue, read
+[Issue disposition](issue-disposition.md) in full. For multi-PR integration
+branches, component PRs, or dependent PR stacks, read [PR stacks](pr-stacks.md)
+in full.
 
-For multiple PRs, create an exclusive integration branch from the intended base;
-target components there, stack dependencies, and retarget in merge order. Small
-tasks use one ordinary PR; local microfix exceptions remain.
-
-Verify protections/CI permit unreleased internal pushes/merges without release,
-publication, deployment, or protected impact. Otherwise use [repository setup](repository-setup.md),
-never bypass checks. Agents may merge components into integration only after
-exact-head/current-base checks and independent [review](verification.md), shown
-on GitHub by `review/independent` `success` on the current head, or a recorded
-exemption, as defined in [delivery](delivery.md).
-
-The final PR targets the intended base with cumulative diff, component map,
-outcome acceptance, combined proof, and independent exact-candidate review.
-Component checks alone are insufficient. Apply existing merge approval under
-the core's Authority and continuation contract;
-[delivery](delivery.md) owns the single version transition. Component Issues stay
-open with integration evidence; only the final PR carries closing linkage.
-Internal integration is not delivery. After authorized delivery, [finalize](finalization.md).
-Other Human Gates remain.
-
-## Execution and dependencies
+## Execution mode
 
 Choose the smallest valid mode under the core's direct/delegated rule:
 
@@ -33,57 +15,6 @@ Choose the smallest valid mode under the core's direct/delegated rule:
 | Independent worktree pull requests | Independent merge units have exclusive branches, workspaces, and file sets. |
 | Dependent stacked pull requests | Each predecessor is review-ready at an exact SHA. |
 | Tightly coupled single-writer integration | Contracts, migrations, generated outputs, release identity, or acceptance builds cannot safely separate. |
-
-Different files alone never prove independence. These dependency rules apply to
-Issues in the user's repositories. Keep a dependent Issue natively
-blocked until its predecessor publishes a complete review-ready PR at an exact
-SHA. Record PR, exact head, proof, and dependency state before clearing only that
-blocker. Use native stacking from that SHA when available; otherwise preserve
-equivalent exact-base, review, rebase, revalidation, retarget, and merge-order
-invariants on an ordinary dependent branch. Independent work may continue.
-
-Fix the earliest layer owning failed acceptance. Checkpoint descendants and cascade
-rebase/revalidation after lower-layer changes without losing later work. Merge in
-dependency order and
-verify automatic rebase/retarget before calling upper layers current. Preserve
-exact stack state across interruption and handoff. Report review-ready,
-blocker-cleared, stacked, rebased, revalidated, retargeted, and merged separately.
-
-A dependency transfers context as well as order. Relay the exact upstream
-artifact, relevant decisions, proof, and remaining limitations to its consumer.
-Assign one writer to topology changes, including rebases, retargets, and merge
-order. Refresh affected observations after topology changes under the proof
-policy; prior branch names alone do not establish current identity.
-
-## Issue disposition
-
-File Issues for actionable work. Put information-only material in the
-project's docs or Library. If an Issue only holds information, move the
-material there before closing the Issue.
-
-When you file or find an Issue for work the user wants done, or stop work on
-one, continue any work that can proceed or leave that turn with a real owner: a
-running worker you started within your authority, or a named agent that has
-accepted the handoff, message sent and acknowledged. "X will pick it up" or
-"free to start", with no handoff, is not an owner. A thread already working on
-the Issue, such as your parent, is an owner. An instruction to leave the Issue
-open does not forbid starting a worker. Name the owner in the report to the user.
-
-If no work can proceed, or you are not allowed to start it, record what prevents
-it before ending the turn:
-
-- When only the user can decide or act, apply `needs-user` and put the exact
-  question or action in the Human summary's **So what**.
-- When a date or a third party's reply or action prevents progress, state the
-  specific cause and the next recheck time in the Human summary before applying
-  `waiting`. Continue any work that can proceed.
-- For a dependency on another Issue in the user's repositories, follow
-  [Execution and dependencies](#execution-and-dependencies). Use neither label
-  for the dependency itself.
-
-Create a missing label in the Issue's repository on first use. Verify the
-Issue's labels and summary before handoff. Remove a label when its condition
-clears, including removing `waiting` when work resumes.
 
 ## Workers and recovery
 

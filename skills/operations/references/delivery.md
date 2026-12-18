@@ -32,7 +32,7 @@ Record, release policy, documentation, or current delivery state.
   separate outcome.
 
 - Before opening or updating a PR, read `CONTRIBUTING.md` in full when present. Open
-  the PR body with the core's Human summary: **What changed**, **Why**, and
+  the PR body with the core's Human summary: **What**, **Why**, and
   **So what**; keep proof and details below it, including the Elon
   record the hook requires.
 - A final approval PR is ready when every acceptance criterion is satisfied,
@@ -46,7 +46,7 @@ Record, release policy, documentation, or current delivery state.
   creator; read the newest-first list:
   `gh api 'repos/{owner}/{repo}/commits/<head>/statuses?per_page=100' --jq '[.[] | select(.context == "review/independent")][0] | {state, creator: .creator.login}'`.
   Prose review claims and statuses on earlier heads do not count.
-- Internal component readiness and merge follow [orchestration](orchestration.md).
+- Internal component readiness and merge follow [PR stacks](pr-stacks.md).
 - For an authorized merge, re-check the exact PR head and readiness, use the
   repository's supported merge path, verify the result, and in the same step
   retire the task's worktree, branches and processes under

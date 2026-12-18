@@ -10,9 +10,12 @@ established. Treat unknown ownership or independence as unsafe. Unsafe overlap
 or a moving base stops only the affected writer.
 
 When a planner starts or resumes work in a repository, list its worktrees.
-Remove, with their branches, those whose PR is merged or closed, that are clean,
-and hold no commits missing from their remote branch or the base; first stop the
-processes running inside them. A commit is not missing when its changes are
+For any worktree whose PR is merged or closed, apply the retirement and
+active-writer safety checks in [finalization](finalization.md): you MUST NOT
+stop processes or remove a checkout belonging to an active or unknown writer.
+Remove, with its branches, only an eligible clean worktree whose writer is
+confirmed idle with no queued or pending work and that holds no commits missing
+from its remote branch or the base. A commit is not missing when its changes are
 already in the base under another SHA, as after a rebase or squash merge; check
 this before keeping a worktree. Report any other worktree whose PR is merged or closed to the user,
 with its changed files and the change's nature in one line, stating what remains
@@ -45,39 +48,7 @@ dependencies, component PRs, or interrupted recovery, read
 [orchestration](orchestration.md) in full. Apply the core's execution choice without
 creating an Issue or worker for ceremony.
 
-## Workflow routing
-
-Apply the core Delivery qualification rules before choosing a lane. Search open
-Issues for duplicates; ask if the owning repository is unclear.
-
-Choose the smallest suitable lane:
-
-- **Clear:** implement the ready Issue.
-- **Shape:** use [grilling](../procedures/grilling/index.md) for unresolved human-owned decisions or an explicit grilling request. Use [grill-with-docs](../procedures/grill-with-docs/index.md) when that discussion also needs terminology or ADR work.
-- **Specify:** use [to-spec](../procedures/to-spec/index.md) when a specification is needed or requested. That procedure owns the complete workflow
-  through verified parent and ticket publication, Parent Spec only opt-out, and
-  continuation to the first unblocked Issue under existing implementation authority.
-  Read it in full when selected; preserve its unresolved-user-decision gates and its single
-  named-Issue authority question when implementation is not authorized.
-- **Wayfind:** use [wayfinder](../procedures/wayfinder/index.md) when dependent unresolved decisions prevent a reliable
-  spec, regardless of effort size. When decisions resolve, return to the smallest
-  suitable lane without asking the human to name a workflow.
-
-For planning invocation, approval gates, and provenance, apply the core Delivery
-section; this routing table grants no additional invocation authority.
-
 ## Engineering method
-
-Choose technical work by the claim being changed, while retaining the lane above:
-
-| Need | Method |
-| --- | --- |
-| Understand mechanics, historical constraints, or earlier failed work | [research](../procedures/research/index.md) |
-| Choose an API, boundary, state model, or migration | [software-design](../procedures/software-design/index.md) |
-| Explain a defect, reproduce it, verify another fix, or improve performance | [diagnosis](../procedures/diagnosis/index.md) |
-| Preserve behavior while restructuring or migrating callers | [software-design](../procedures/software-design/index.md), [change existing systems](../procedures/software-design/references/change-existing-systems.md) |
-| Before editing or adding a test file, or when selecting behavioral proof | [Test design](test-design.md) |
-| Repair missing or stale product-driving instructions | [project-verification](../procedures/project-verification/index.md) |
 
 Search duplicate work by cause, signature, affected version, and concrete existing
 artifacts. Similar wording is not sufficient. Use diagnosis when that distinction

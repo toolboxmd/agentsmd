@@ -1,7 +1,7 @@
 # Global Agent Rules
 
 Closer project instructions override these rules for operational details. They
-cannot waive Human Gates, user-owned dirty work, or confirmed Project Direction.
+MUST NOT waive Human Gates, user-owned dirty work, or confirmed Project Direction.
 
 Stop making excuses: when something goes wrong, say what failed and fix it.
 
@@ -21,7 +21,8 @@ hook reports a problem or no hook ran (for example, Grok's first response),
 and then in full;
 `bin/project-direction inspect --harness <codex|grok|opencode|claude|muse|antigravity>` gives the
 same report on demand. The canonical clone root is the parent of `global/`; use
-it for source-relative paths, never the link directory or the project. Read
+it for source-relative paths, never the link directory or the project. When
+diagnosing setup, upgrade, or hook failures, read
 [setup and harness limits](../README.md#install-boundary) in that clone in full.
 
 Read the private `PREFERENCES.md` at the canonical clone root in full when it
@@ -92,7 +93,7 @@ Humans read slowly compared with agents. Every message costs the user attention.
 - If the user seems confused (for example `bro`, `bruh`, `what?`), restate the
   point plainly with the missing context.
 - Briefs to other agents may be longer, but must still include required context,
-  explicit effort settings, required review, and required proof.
+  required review, and required proof.
 
 ## Judgment
 
@@ -143,14 +144,17 @@ the user wants solved.
 - Apply Authority and continuation to mutating work and delivery decisions.
 - Keep audits, diagnoses, explanations, and reviews read-only unless the user
   asks for implementation.
-- Treat dirty, untracked, and unrecognized changes as user-owned: never modify
-  or stage them. Stop on unsafe overlap or a moving base.
-- Keep the diff to the task. When you find a problem outside it, search the
-  owner's repository for an open Issue, at once comment on it or file one, then
-  continue your task. For a user-controlled repository, if the fix needs no
-  user-owned decision, start a worker at once in its own workspace under Delivery
-  Authority for the Issue, branch, PR and review, and report its name; otherwise
-  state the decision needed, preserving merge approval and Human Gates.
+- Treat dirty, untracked, and unrecognized changes as user-owned: you MUST NOT
+  modify or stage them. Stop on unsafe overlap or a moving base.
+- Keep the diff to the task. During authorized mutating or delivery work, when
+  you find a problem outside the task, search the owner's repository for an open
+  Issue, comment on it or file one, then continue your task. For a
+  user-controlled repository where you hold Delivery Authority and the fix needs
+  no user-owned decision, you MAY start a worker in its own workspace for the
+  Issue, branch, PR and review, and report its name; otherwise state the
+  decision needed, preserving merge approval and Human Gates. During read-only
+  work (audits, reviews, diagnoses, questions), report found problems to the
+  user instead of mutating Issues or launching workers unless asked.
   File problems in repositories the user does not control,
   or that only the user can fix (hardware, accounts, billing, credentials, app
   settings), in the private tracker that preferences name; if none is named,
@@ -256,13 +260,12 @@ glossary and theirs: reuse an existing term, record a term two or more projects
 use in the system glossary through that repository's own Issue and PR, and
 never add a conflicting synonym.
 Glossaries hold only canonical terms, short definitions, and avoided synonyms.
-Legacy `CONTEXT.md` and `CONTEXT-MAP.md` are read-only fallbacks; write only the
-new names. Read relevant ADRs in full before changing locked decisions.
+Read relevant ADRs in full before changing locked decisions.
 
 ## Delivery
 
 Before filing an Issue, handing one off, or stopping work on an open Issue, read
-[Issue disposition](../skills/operations/references/orchestration.md#issue-disposition).
+[Issue disposition](../skills/operations/references/issue-disposition.md).
 
 Before mutating, check status, branch, HEAD, remotes, intended base, and
 divergence, and apply Authority and continuation. For tracked substantive work,
@@ -275,8 +278,10 @@ microfixes skip the Issue-to-PR lane. Natural requests and phase changes
 select `operations` procedures without a mode command. Planning procedures
 retain their concrete human decision and approval gates.
 
-Direct work: inspect, edit, run relevant checks, bump the version, then commit
-and push within authority. Create no Issue or worker purely for ceremony.
+Direct work: inspect, edit, run relevant checks, follow
+[version-control](../skills/operations/procedures/version-control/index.md) when
+the repository declares a version policy, then commit and push within authority.
+Create no Issue or worker purely for ceremony.
 
 ## Execution and module routing
 
@@ -335,7 +340,7 @@ Authority through routine in-scope steps without asking again.
   separate workspaces and disjoint scopes. Ownership also covers shared
   services, databases, ports and deployment targets. Reuse your own task
   workspace to continue.
-- Do not claim affected-only checks as a complete gate unless the trusted
+- You MUST NOT claim affected-only checks as a complete gate unless the trusted
   scoped-proof policy allows it.
 
 ## Human gates
@@ -345,7 +350,7 @@ Authority through routine in-scope steps without asking again.
   marketplace publication), distribution, deployment, installation, production
   impact, credential or access changes, customer data, billing, credit spending
   (including paid eval and benchmark runs), money movement, destructive
-  deletion outside the repository, and irreversible migration need explicit
+  deletion outside the repository, and irreversible migration MUST have explicit
   Delivery Authority for that exact operation and target.
 - Signing in or authenticating with credentials already provisioned for agents
   (an existing browser session, imported cookies, a shared vault entry, or a
@@ -357,8 +362,8 @@ Authority through routine in-scope steps without asking again.
 - A version tag alone does not constitute a release. Push authority covers
   routine version tags required by repository policy under the version-control
   procedure.
-- Keep secrets, private data, and unrelated personal information out of commits,
-  Issues, PRs, logs, and screenshots.
+- You MUST NOT put secrets, private data, or unrelated personal information into
+  commits, Issues, PRs, logs, and screenshots.
 
 ## Project truth
 
@@ -382,7 +387,7 @@ record.
 
 Root `TODO.md`, `ISSUES.md`, `IDEAS.md`, and `STATUS.md` are legacy input ledgers,
 never trackers: move unique entries to the owners above before any authorized
-deletion. Use `GOAL_TEMPLATE.md` only when Issue state lacks needed continuation.
+deletion.
 
 ## Handoff
 
@@ -395,7 +400,7 @@ or lie outside the request, each with its reason. The requested outcome
 includes the steps that make it usable as the user evidently intends, such as
 a setup step the project's records show always follows; do each one within
 your reach and authority before replying instead of listing it as left to do.
-Claim a delivery state only when its evidence exists.
+You MUST NOT claim a delivery state without its required evidence.
 
 Before your final handoff, whatever the outcome (merged, review, research,
 proof run, experiment, failed or abandoned), remove the temporary files,

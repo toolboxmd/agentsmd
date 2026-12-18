@@ -31,9 +31,6 @@ connected glossaries: reuse an existing term, record a newly shared term in the
 system glossary through that repository's own Issue and PR, and never add a synonym that conflicts with one defined there.
 When a project joins a system, add that list to its `AGENTS.md` in the same change.
 
-Legacy `CONTEXT.md`/`CONTEXT-MAP.md` are read-only fallbacks only when new names
-are absent. Identify migration explicitly and write only new filenames.
-
 ## Resolve language
 
 1. Read the relevant glossary in full. If the user's term conflicts, state both meanings

@@ -27,8 +27,8 @@ new globally advertised skill. Record each run's evidence on the owning Issue or
 PR, separate from reusable recipes.
 
 Before product-driving verification, Operations reads that project pointer or
-the default path directly and in full. Model Router's isolated kits disable project skill
-discovery, so worker packets carry the procedure's exact path. Verify direct
+the default path directly and in full. Delegated agents may not discover project
+skills, so worker packets carry the procedure's exact path. Verify direct
 file access in the assigned workspace; never assume a harness discovered it.
 Shared instructions can link harness-specific driver details where necessary.
 

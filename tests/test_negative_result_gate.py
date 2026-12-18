@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "evals" / "negative-result-gate.json"
 DELEGATION = ROOT / "skills/operations/references/bounded-delegation.md"
 ORCHESTRATION = ROOT / "skills/operations/references/orchestration.md"
+ISSUE_DISPOSITION = ROOT / "skills/operations/references/issue-disposition.md"
 OWNER_FIXTURE = ROOT / "evals" / "issue-owner.json"
 
 
@@ -110,9 +111,8 @@ class IssueOwnerTests(unittest.TestCase):
                 self.assertEqual(leaves_with_owner(case), case["leaves_with_owner"])
 
     def test_issue_disposition_owns_the_owner_rule(self) -> None:
-        """An agent reads this section before stopping on an Issue (toolboxmd/agentsmd#304)."""
-        text = words(ORCHESTRATION)
-        section = text.split("## Issue disposition ", 1)[1].split(" ## ", 1)[0]
+        """An agent reads this reference before stopping on an Issue (toolboxmd/agentsmd#304)."""
+        section = words(ISSUE_DISPOSITION)
         for clause in (
             "When you file or find an Issue for work the user wants done, or stop work on one,",
             "leave that turn with a real owner: "
@@ -125,7 +125,8 @@ class IssueOwnerTests(unittest.TestCase):
         ):
             with self.subTest(clause=clause):
                 self.assertIn(clause, section)
-        self.assertEqual(text.count("real owner"), 1)
+        self.assertEqual(section.count("real owner"), 1)
+        self.assertNotIn("real owner", words(ORCHESTRATION))
 
 
 if __name__ == "__main__":
