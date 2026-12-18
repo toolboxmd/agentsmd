@@ -13,6 +13,13 @@ from pathlib import Path
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = PACKAGE_ROOT / "src"
 FIXTURE_MATRIX = Path(__file__).parent / "fixtures" / "case-matrix.json"
+if str(SOURCE_ROOT) not in sys.path:
+    sys.path.insert(0, str(SOURCE_ROOT))
+
+from versionctl.errors import ExitCode, VersionCtlError  # noqa: E402
+from versionctl.policy import Policy  # noqa: E402
+from versionctl.repository import GitRepository  # noqa: E402
+from versionctl.service import VersionService  # noqa: E402
 
 
 class FixtureRepository:
@@ -444,6 +451,240 @@ class VersionCtlIntegrationTests(unittest.TestCase):
             },
         )
 
+    def test_list_version_tags_peels_every_tag_in_one_git_call(self) -> None:
+        repo = self.repo()
+        head = repo.seed()
+        blob = repo.git("hash-object", "-w", "README.md").stdout.strip()
+        repo.git("tag", "v0.2.0", head)
+        repo.git("tag", "-a", "v0.10.0", head, "-m", "annotated")
+        repo.git("tag", "-a", "v0.3.0", "v0.10.0", "-m", "nested annotated")
+        repo.git("tag", "v9.9.9", blob)
+        repo.git("tag", "-a", "v8.8.8", blob, "-m", "annotated blob")
+        repo.git("tag", "vnope", head)
+        repo.git("tag", "release-1.2.3", head)
+
+        git_repo, calls = self._spy_repository(repo)
+        found = git_repo.list_version_tags(Policy.load(repo.root))
+        expected = {
+            "v0.1.0": repo.git("rev-parse", "--verify", "v0.1.0^{commit}").stdout.strip(),
+            "v0.2.0": repo.git("rev-parse", "--verify", "v0.2.0^{commit}").stdout.strip(),
+            "v0.3.0": repo.git("rev-parse", "--verify", "v0.3.0^{commit}").stdout.strip(),
+            "v0.10.0": repo.git("rev-parse", "--verify", "v0.10.0^{commit}").stdout.strip(),
+        }
+        self.assertEqual(
+            [(tag.name, tag.commit) for tag in found],
+            [(name, expected[name]) for name in ("v0.1.0", "v0.2.0", "v0.3.0", "v0.10.0")],
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "for-each-ref")
+        self.assertEqual(calls[0][2], "refs/tags")
+        self.assertIn("%(objectname)", calls[0][1])
+        self.assertIn("%(*objectname)", calls[0][1])
+        self.assertNotIn("rev-parse", [call[0] for call in calls])
+
+    def test_release_check_lists_version_tags_once(self) -> None:
+        with self.subTest("success-uses-one-list-for-both-passes"):
+            repo = self.repo()
+            head = repo.seed()
+            repo.git("tag", "-a", "v0.0.0", head, "-m", "prior")
+            for index in range(4):
+                repo.git("tag", f"notes-{index}", head)
+            service, calls = self._spy_service(repo)
+            outcome = service.release_check()
+            self.assertEqual(outcome.exit_code, ExitCode.OK)
+            self.assertEqual(_for_each_ref_count(calls), 1)
+
+        with self.subTest("newer-tags-still-one-list"):
+            repo = self.repo()
+            head = repo.seed()
+            for index in range(12):
+                name = f"v0.2.{index}"
+                if index % 2:
+                    repo.git("tag", "-a", name, head, "-m", name)
+                else:
+                    repo.git("tag", name, head)
+            service, calls = self._spy_service(repo)
+            with self.assertRaises(VersionCtlError) as caught:
+                service.release_check()
+            self.assertEqual(caught.exception.code, ExitCode.VERSION_CONFLICT)
+            self.assertEqual(_for_each_ref_count(calls), 1)
+            peeled = [call for call in calls if call[0] == "rev-parse" and call[-1].endswith("^{commit}")]
+            self.assertEqual(peeled, [("rev-parse", "v0.1.0^{commit}")])
+
+    def test_commit_msg_reuses_pre_commit_for_the_same_staged_tree(self) -> None:
+        repo = self.repo()
+        repo.seed()
+        message = repo.root / "message.txt"
+        message.write_text("docs: keep the staged tree\n", encoding="utf-8")
+        service, calls = self._spy_service(repo)
+        doctor_calls: list[dict[str, object]] = []
+        real_doctor = service.doctor
+
+        def doctor(**kwargs: object):
+            doctor_calls.append(kwargs)
+            return real_doctor(**kwargs)
+
+        service.doctor = doctor  # type: ignore[method-assign]
+
+        standalone = service.hook_check("commit-msg", message_file=message)
+        standalone_calls = list(calls)
+        self.assertEqual(standalone.exit_code, ExitCode.OK)
+        self.assertEqual(len(doctor_calls), 1)
+        self.assertIsNone(standalone.report.get("reusedPreCommit"))
+        self.assertGreater(_for_each_ref_count(standalone_calls), 0)
+
+        calls.clear()
+        prepared = service.hook_check("pre-commit")
+        self.assertEqual(prepared.exit_code, ExitCode.OK)
+        marked = len(calls)
+        reused = service.hook_check("commit-msg", message_file=message)
+        commit_msg_calls = calls[marked:]
+        self.assertEqual(len(doctor_calls), 2)
+        self.assertTrue(reused.report.get("reusedPreCommit"))
+        self.assertLess(len(commit_msg_calls), len(standalone_calls))
+        self.assertFalse(
+            any(call[0] == "for-each-ref" and "%(objecttype)" in call[1] for call in commit_msg_calls)
+        )
+        self.assertIn("write-tree", [call[0] for call in commit_msg_calls])
+
+        again = service.hook_check("commit-msg", message_file=message)
+        self.assertEqual(len(doctor_calls), 3)
+        self.assertIsNone(again.report.get("reusedPreCommit"))
+        self.assertEqual(again.report["command"], "doctor")
+
+        service.hook_check("pre-commit")
+        self.assertEqual(len(doctor_calls), 4)
+        repo.write("note.md", "changed after pre-commit\n")
+        repo.git("add", "note.md")
+        changed = service.hook_check("commit-msg", message_file=message)
+        self.assertEqual(len(doctor_calls), 5)
+        self.assertNotEqual(changed.exit_code, ExitCode.OK)
+        self.assertIsNone(changed.report.get("reusedPreCommit"))
+
+        failed = service.hook_check("pre-commit")
+        self.assertNotEqual(failed.exit_code, ExitCode.OK)
+        self.assertEqual(len(doctor_calls), 6)
+        blocked = service.hook_check("commit-msg", message_file=message)
+        self.assertEqual(len(doctor_calls), 7)
+        self.assertIsNone(blocked.report.get("reusedPreCommit"))
+        self.assertNotEqual(blocked.exit_code, ExitCode.OK)
+
+    def test_wip_and_ref_changes_cannot_reuse_a_stale_pre_commit_doctor(self) -> None:
+        with self.subTest("wip-commit-then-standalone-sees-tag-conflict"):
+            repo = self.repo()
+            repo.seed()
+            normal = repo.root / "message.txt"
+            normal.write_text("docs: keep the staged tree\n", encoding="utf-8")
+            wip = repo.root / "wip.txt"
+            wip.write_text("wip: checkpoint\n", encoding="utf-8")
+            service, doctors = self._counting_doctor(repo)
+
+            self.assertEqual(service.hook_check("pre-commit").exit_code, ExitCode.OK)
+            self.assertEqual(len(doctors), 1)
+            previous = os.environ.get("VERSIONCTL_WIP")
+            os.environ["VERSIONCTL_WIP"] = "1"
+            try:
+                self.assertEqual(service.hook_check("pre-commit").exit_code, ExitCode.OK)
+                allowed = service.hook_check("commit-msg", message_file=wip)
+            finally:
+                if previous is None:
+                    os.environ.pop("VERSIONCTL_WIP", None)
+                else:
+                    os.environ["VERSIONCTL_WIP"] = previous
+            self.assertEqual(allowed.exit_code, ExitCode.OK)
+            self.assertEqual(len(doctors), 1)
+
+            cleared = service.hook_check("commit-msg", message_file=normal)
+            self.assertIsNone(cleared.report.get("reusedPreCommit"))
+            self.assertEqual(cleared.exit_code, ExitCode.OK)
+            self.assertEqual(len(doctors), 2)
+
+            repo.git("commit", "--allow-empty", "-m", "wip: checkpoint")
+            conflict = service.hook_check("commit-msg", message_file=normal)
+            self.assertIsNone(conflict.report.get("reusedPreCommit"))
+            self.assertEqual(conflict.exit_code, ExitCode.TAG_CONFLICT)
+            self.assertEqual(conflict.report["issues"][0]["code"], "TAG_CONFLICT")
+            self.assertEqual(len(doctors), 3)
+
+        with self.subTest("head-change-outside-the-hooks"):
+            repo = self.repo()
+            repo.seed()
+            message = repo.root / "message.txt"
+            message.write_text("docs: keep the staged tree\n", encoding="utf-8")
+            service, doctors = self._counting_doctor(repo)
+            self.assertEqual(service.hook_check("pre-commit").exit_code, ExitCode.OK)
+            repo.git("commit", "--allow-empty", "-m", "docs: move HEAD without the hook")
+            conflict = service.hook_check("commit-msg", message_file=message)
+            self.assertEqual(len(doctors), 2)
+            self.assertIsNone(conflict.report.get("reusedPreCommit"))
+            self.assertEqual(conflict.exit_code, ExitCode.TAG_CONFLICT)
+
+        with self.subTest("tag-ref-change"):
+            repo = self.repo()
+            repo.seed()
+            message = repo.root / "message.txt"
+            message.write_text("docs: keep the staged tree\n", encoding="utf-8")
+            service, doctors = self._counting_doctor(repo)
+            self.assertEqual(service.hook_check("pre-commit").exit_code, ExitCode.OK)
+            repo.git("tag", "notes-1", "HEAD")
+            checked = service.hook_check("commit-msg", message_file=message)
+            self.assertEqual(len(doctors), 2)
+            self.assertIsNone(checked.report.get("reusedPreCommit"))
+            self.assertEqual(checked.report["command"], "doctor")
+
+    def test_merge_quit_cannot_reuse_pre_commit_doctor(self) -> None:
+        repo = self.repo()
+        repo.seed()
+        self._bumped_commit(repo, "feature", "feature.md", "minor")
+        self._bumped_commit(repo, "main", "fix.md", "patch")
+        repo.git("checkout", "feature")
+        repo.git("merge", "--no-commit", "--no-ff", "main", check=False)
+        repo.git("checkout", "--ours", "VERSION", "CHANGELOG.md", "pyproject.toml")
+        repo.git("add", ".")
+        message = repo.root / "message.txt"
+        message.write_text("feat: merge the base\n", encoding="utf-8")
+        service, doctors = self._counting_doctor(repo)
+
+        prepared = service.hook_check("pre-commit")
+        self.assertEqual(prepared.exit_code, ExitCode.OK, prepared.report)
+        self.assertEqual(len(doctors), 1)
+
+        repo.git("merge", "--quit")
+        result = service.hook_check("commit-msg", message_file=message)
+        self.assertIsNone(result.report.get("reusedPreCommit"))
+        self.assertEqual(result.exit_code, ExitCode.BUMP_REQUIRED)
+        self.assertEqual(result.report["issues"][0]["code"], "BUMP_REQUIRED")
+        self.assertEqual(len(doctors), 2)
+
+    def _counting_doctor(self, repo: FixtureRepository) -> tuple[VersionService, list[dict[str, object]]]:
+        service, _calls = self._spy_service(repo)
+        doctor_calls: list[dict[str, object]] = []
+        real_doctor = service.doctor
+
+        def doctor(**kwargs: object):
+            doctor_calls.append(kwargs)
+            return real_doctor(**kwargs)
+
+        service.doctor = doctor  # type: ignore[method-assign]
+        return service, doctor_calls
+
+    def _spy_repository(self, repo: FixtureRepository) -> tuple[GitRepository, list[tuple[str, ...]]]:
+        git_repo = GitRepository(repo.root)
+        calls: list[tuple[str, ...]] = []
+        real = git_repo.run
+
+        def run(args: object, check: bool = True) -> subprocess.CompletedProcess[str]:
+            recorded = tuple(args)  # type: ignore[arg-type]
+            calls.append(recorded)
+            return real(recorded, check=check)
+
+        git_repo.run = run  # type: ignore[method-assign]
+        return git_repo, calls
+
+    def _spy_service(self, repo: FixtureRepository) -> tuple[VersionService, list[tuple[str, ...]]]:
+        git_repo, calls = self._spy_repository(repo)
+        return VersionService(git_repo, Policy.load(repo.root)), calls
+
     @staticmethod
     def _hash_tree(root: Path) -> dict[str, str]:
         hashes: dict[str, str] = {}
@@ -452,6 +693,10 @@ class VersionCtlIntegrationTests(unittest.TestCase):
                 continue
             hashes[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         return hashes
+
+
+def _for_each_ref_count(calls: list[tuple[str, ...]]) -> int:
+    return sum(1 for call in calls if call and call[0] == "for-each-ref")
 
 
 if __name__ == "__main__":
