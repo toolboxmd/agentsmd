@@ -47,7 +47,6 @@ muse plugins approve agentsmd:hook:session-start --json
 muse plugins approve agentsmd:hook:user-prompt-submit --json
 muse plugins approve agentsmd:hook:subagent-start --json
 muse plugins approve agentsmd:hook:pre-tool-use --json
-muse plugins approve agentsmd:hook:operations-routing --json
 muse plugins inspect agentsmd --json
 "$AGENTSMD_DIR/bin/agentsmd-global-instructions" install --harness muse \
   --source "$AGENTSMD_DIR/global/AGENTS.md"
@@ -65,7 +64,7 @@ inspection; skills activate without this review. List the trusted hook ids with:
 muse plugins inspect agentsmd --json | jq -r '.runtime_capabilities[] | select(.status == "trusted_enabled") | .candidate.capability_id'
 ```
 
-Check all five expected ids, then confirm `muse skills list --json` includes
+Check all four expected ids, then confirm `muse skills list --json` includes
 `plugin:agentsmd:operations` and remove any separate user-scope operations copy.
 Start a fresh session after installing.
 `project-direction inspect` includes private preferences; do not publish its output.
@@ -112,7 +111,7 @@ installer's `--replace` option, which preserves a recoverable backup.
 
 | Event | Behavior |
 | --- | --- |
-| `SessionStart` | Deliver the complete loader block and a separate operations pointer |
+| `SessionStart` | Deliver the complete loader block and the operations pointer together |
 | `UserPromptSubmit` | Deliver changed context; otherwise deliver only the conversation reminder |
 | `SubagentStart` | Deliver the complete block for the new worker |
 | `PreToolUse` | Run only the Elon gate; exit 2 with a stderr reason blocks non-compliant Issue and PR creation through `gh issue create`, `gh pr create`, or REST `gh api` POST requests to `repos/OWNER/REPO/issues` or `repos/OWNER/REPO/pulls` |
@@ -124,9 +123,9 @@ tool_input objects, joins string-list commands with shell quoting, then maps a
 string `tool_input.cmd` when command is not already a string. Unparseable inputs
 and mixed-type lists pass through unchanged. The loader owns all command policy.
 Event names normalize case and ignore underscores and hyphens for the four
-supported events; unknown names reach the loader diagnostic. Muse has no
-hook matcher, so
-the gate receives every tool call and the loader selects candidate shell commands.
+supported events. Unknown names reach the loader diagnostic. Muse 1.4 rejects
+a manifest matcher. The adapter applies the shared PreToolUse
+matcher before loading the command parser.
 Malformed input retains the loader's diagnostic and exit behavior.
 
 Muse caps hook stdout at **16,384 bytes**, including JSON framing. The loader
@@ -146,8 +145,7 @@ blocking at the hook runner.
 
 The loader currently ignores SessionStart `source` values: startup, resume,
 clear, compact and other source values all take the same delivery path.
-Per-source live re-delivery, SubagentStart routing into the child's context,
-and the merge order of the two SessionStart contexts (direction and pointer)
+Per-source live re-delivery and SubagentStart routing into the child's context
 remain pending live verification.
 
 Skipped hook approval, a disabled plugin or missing `python3` removes Project

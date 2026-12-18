@@ -62,7 +62,10 @@ class ElonGateTests(unittest.TestCase):
         root = self.other_repo()
         self.env.pop("GH_REPO", None)
         body = shlex.quote(RECORD)
-        actions = ["gh pr merge 1 -R org/other", "gh --repo=org/other pr edit 2",
+        actions = ["GH_REPO=org/other gh issue close 1", "GH_REPO=org/other gh pr merge 1",
+                   "GH_REPO=org/other gh release create v1", "git -C other commit -m --help",
+                   "gh issue edit 1 -R org/other --title --help",
+                   "gh pr merge 1 -R org/other", "gh --repo=org/other pr edit 2",
                    "gh pr review https://github.com/org/other/pull/2",
                    f"gh pr create -Rorg/other -b {body}", f"cd other && gh issue create -b {body}",
                    "gh issue edit 1 --repo org/other", "gh issue close 1 -R org/other",
@@ -176,15 +179,18 @@ class ElonGateTests(unittest.TestCase):
         db.commit()
         for code in (2, 0):
             for tool in ("delegate_task", "mcp__t3_code__t3_thread_launch"):
-                for args in ({"projectId": "opaque"}, {"workspaceStrategy": {
+                for args in ({"projectId": "opaque"}, {"target": {"projectId": "opaque"}}, {"workspaceStrategy": {
                         "type": "existing_worktree", "worktreePath": str(root)}}):
                     self.assertEqual(self.hook(args, tool_name=tool).returncode, code)
+                    deferred = {"name": tool, "arguments": args}
+                    self.assertEqual(self.hook(deferred, tool_name="tool_call").returncode, code)
             self.hook({"command": "cat other/AGENTS.md"})
 
     def test_target_exemptions(self):
         root = self.other_repo()
         (self.cwd / "AGENTS.md").write_text("own")
-        for command in ("git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
+        for command in ("git -C other push --help", "GH_REPO=org/other gh issue close --help",
+                        "gh pr merge -R org/other --help", "git push", "gh pr merge 1", "git -C other log", "cd other && gh pr view",
                         "gh api repos/org/other/pulls/1/merge",
                         "gh api repos/org/other/issues -f state=open -X GET",
                         "gh api repos/org/other/issues -f state=open -iX GET",

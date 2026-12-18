@@ -188,7 +188,7 @@ class PluginPackagingTests(unittest.TestCase):
         # (Grok uses its global ~/.grok/hooks/agentsmd.json without a matcher).
         self.assertEqual(
             hooks["PreToolUse"][0]["matcher"],
-            "Bash|bash|shell|local_shell|exec_command|run_terminal_command|Read|read_file|.*delegate_task|.*t3_thread_launch",
+            "Bash|bash|shell|local_shell|exec_command|run_terminal_command|Read|read_file|.*delegate_task|.*t3_thread_launch|.*tool_call",
         )
         for event in (
             "SessionStart",
@@ -320,27 +320,21 @@ class PluginPackagingTests(unittest.TestCase):
         # Codex and Grok load the operations Skill themselves; Claude Code and
         # OpenCode get the pointer (#174).
         claude = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-        self.assertEqual(claude["hooks"], "./hooks/claude.json")
+        self.assertNotIn("hooks", claude)
         for manifest in (".codex-plugin/plugin.json", ".grok-plugin/plugin.json"):
             with self.subTest(manifest=manifest):
                 self.assertNotIn("hooks", json.loads((ROOT / manifest).read_text()))
         self.assertNotIn("operations-routing", (ROOT / "hooks/hooks.json").read_text())
-        hooks = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
-        self.assertEqual(list(hooks), ["SessionStart"])
-        self.assertEqual(len(hooks["SessionStart"]), 1)
-        entry = hooks["SessionStart"][0]
-        self.assertEqual(entry["matcher"], "^(startup|resume|clear|compact)$")
-        self.assertEqual(
-            [handler["command"] for handler in entry["hooks"]],
-            ['"${CLAUDE_PLUGIN_ROOT}/bin/operations-routing"'],
-        )
         muse = json.loads((ROOT / ".muse-plugin/plugin.json").read_text())
-        pointers = [hook for hook in muse["capabilities"]["hooks"]
-                    if hook["id"] == "operations-routing"]
-        self.assertEqual([hook["event"] for hook in pointers], ["SessionStart"])
-        self.assertEqual(pointers[0]["command"], ["python3", "hooks/muse/operations-routing.py"])
-        plugin = (ROOT / "opencode/agentsmd-project-direction.js").read_text()
-        self.assertIn('const ROUTING = ["bin", "operations-routing"];', plugin)
+        self.assertEqual([h["id"] for h in muse["capabilities"]["hooks"]
+                          if h["event"] == "SessionStart"], ["session-start"])
+        for host in ("claude", "muse", "codex", "grok"):
+            result = subprocess.run(
+                [str(ROOT / "bin/project-direction"), "hook", "--host", host],
+                input=json.dumps({"cwd": str(ROOT), "hook_event_name": "SessionStart"}),
+                text=True, capture_output=True, check=True)
+            context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+            self.assertEqual(context.count("use the `operations` Skill"), int(host in ("claude", "muse")))
 
     def test_operations_pointer_fits_the_headroom_left_for_other_hooks(self) -> None:
         result = subprocess.run(
@@ -491,7 +485,7 @@ class PluginPackagingTests(unittest.TestCase):
                 self.assertTrue(os.access(ROOT / relative, os.X_OK))
 
     def test_packaged_project_direction_guard_has_matching_contracts(self) -> None:
-        loader = read_text("bin/project-direction")
+        loader = read_text("bin/agentsmd_direction.py")
         agents = read_text("skills/operations/procedures/project-direction/references/context.md")
         skill = read_text("skills/operations/procedures/project-direction/index.md")
 

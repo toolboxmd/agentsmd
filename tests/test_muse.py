@@ -19,8 +19,7 @@ sys.path.insert(0, str(ROOT / "bin"))
 import agentsmd_instructions as instructions
 
 EVENTS = {"session-start": "SessionStart", "user-prompt-submit": "UserPromptSubmit",
-          "subagent-start": "SubagentStart", "pre-tool-use": "PreToolUse",
-          "operations-routing": "SessionStart"}
+          "subagent-start": "SubagentStart", "pre-tool-use": "PreToolUse"}
 
 
 class MuseTests(unittest.TestCase):
@@ -284,8 +283,15 @@ class MuseTests(unittest.TestCase):
         self.assertIn("unverified", self.context(result)["instructions"]["action"])
         self.assert_reminder_only(self.call("user-prompt-submit"))
 
+    def test_adapter_uses_shared_matcher_before_dispatch(self):
+        from hooks.muse import _adapter
+        shared = json.loads((ROOT / "hooks/hooks.json").read_text())
+        self.assertEqual(_adapter.PRE_TOOL_MATCHER.pattern, shared["hooks"]["PreToolUse"][0]["matcher"])
+        result = self.call("pre-tool-use", {"tool_name": "Write", "tool_input": {"command": "gh pr create"}})
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
     def test_pointer_runs_actual_sibling(self):
-        result = self.call("operations-routing")
+        result = self.call("operations-routing", raw="{}")
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "SessionStart")

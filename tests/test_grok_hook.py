@@ -338,7 +338,8 @@ class GrokHookDeliveryTests(GrokHookFixture):
     def make_canonical_clone(self) -> Path:
         source = self.base / "grok-clone"
         (source / "bin").mkdir(parents=True)
-        for name in ("project-direction", "agentsmd_instructions.py", "agentsmd_codex_hooks.py"):
+        for name in ("project-direction", "agentsmd_direction.py", "agentsmd_dispatch.py",
+                     "agentsmd_tool_gate.py", "agentsmd_routing.py", "agentsmd_instructions.py", "agentsmd_codex_hooks.py"):
             shutil.copy2(ROOT / "bin" / name, source / "bin" / name)
         return source
 

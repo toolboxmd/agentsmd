@@ -8,8 +8,8 @@
  * byte on later model calls in this process, so a commit cannot change the
  * system text. Any failure leaves the system prompt unchanged and logs one
  * line, and a later call may still deliver the first success.
- * It also appends the pointer to the operations Skill from
- * `bin/operations-routing`, because OpenCode does not always load it on its own.
+ * It appends the operations pointer from the same response, falling back to
+ * `bin/operations-routing` for older or unavailable loaders.
  *
  * One default export serves both plugin APIs. OpenCode 1.x loads `{id, server}`
  * and calls `server`; OpenCode 2.x loads `{id, setup}`, calls `setup` and
@@ -133,6 +133,9 @@ function readSessionStart(directory, sessionID) {
   } catch (error) {
     report("loader output was not valid JSON");
     return null;
+  }
+  if (typeof output?.operationsRouting === "string" && output.operationsRouting) {
+    routing = output.operationsRouting;
   }
   const specific = output && output.hookSpecificOutput;
   const context = specific && specific.additionalContext;

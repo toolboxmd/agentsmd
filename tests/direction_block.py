@@ -103,6 +103,9 @@ def parse_block(context: str) -> dict:
     nonce = payload.pop("sections", None)
     # With sections, only the end marker carrying the nonce closes the block.
     end = BLOCK_END if nonce is None else block_end(nonce)
+    body, pointer, _ = rest.partition(end + "\n\nAgentsMD: at the start of every task")
+    if pointer:
+        rest = body + end
     if rest == end:
         rest = ""
     elif rest.endswith("\n" + end):
