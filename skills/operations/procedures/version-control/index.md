@@ -11,7 +11,7 @@ version algorithms in agent instructions.
    audit conclusion only on evidence actually inspected. Never fill missing CI
    or repository facts from the version policy.
 2. Internal component checkpoint: use supported WIP policy under
-   [orchestration](../../references/orchestration.md); defer versioning
+   [PR stacks](../../references/pr-stacks.md); defer versioning
    to the final approval PR.
 3. Intentionally incomplete checkpoint: use the WIP path below and do not bump.
 4. Completed tracked deliverable: run the full workflow.
@@ -24,8 +24,7 @@ From the repository root, prefer `versionctl` on `PATH`. Otherwise use an
 executable `tools/versionctl/bin/versionctl` in the repository. Otherwise resolve the canonical AgentsMD installation from the native global
 instruction link and use its executable `bin/versionctl`. A full plugin package
 contains it at `../../../../bin/versionctl` relative to this procedure directory.
-A Model Router kit may copy only the procedures, so do not infer a package root
-from that copy. Stop if no supported executable exists; manual version or mirror
+Stop if no supported executable exists; manual version or mirror
 edits are invalid.
 
 Set `VERSIONCTL` to the selected executable for the commands below.
@@ -44,9 +43,9 @@ Set `VERSIONCTL` to the selected executable for the commands below.
 7. Inspect the canonical version, every reported mirror, and `CHANGELOG.md`.
 8. Stage and commit the deliverable, version, mirrors, and changelog together.
 9. On the clean commit, run `$VERSIONCTL release-check`. If scoped proof is
-   declared, use [the scoped-proof contract](../../references/scoped-proof.md) to
-   record or validate coverage for this final versioned SHA. Pre-version proof
-   cannot silently stand in for a changed candidate.
+   declared, use `bin/scoped_proof.py` and the repository's scoped-proof
+   documentation to record or validate coverage for this final versioned SHA.
+   Pre-version proof cannot silently stand in for a changed candidate.
 10. Push only when the task's Git authority permits it. When
     `.version-policy.json` sets `tagPolicy` to `every-version`, create and push
     the annotated tag using the `tag` (typically `v{version}`) and clean commit

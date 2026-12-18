@@ -21,17 +21,18 @@ implementation, review, or delivery. Until loaded, the task is not initialized.
 Reuse unchanged full contents; memory or a compaction summary is insufficient.
 Reread all three in full immediately when any changes or their full contents leave context.
 
-Accept runtime injection only with repository root, exact paths, hashes, and all
-three complete current files. Otherwise locating and fully reading them is the
-first task action. Where a harness delivers injection only with the first tool
-result, such as Grok Build, the first response has none, so read the triad
-explicitly and in full until it arrives. Grok Build 1.0.34 executes no plugin-provided hook,
-so injection there needs the global hook file the README describes; without it
-no injection arrives at all and every task starts by reading the triad.
+Accept runtime injection only when it supplies the repository root, exact paths,
+and all three complete current files (complete delivered sections omit `sha256`;
+any `read_required` entry carries `sha256` and requires a full explicit read).
+Otherwise locating and fully reading them is the first task action. Where a
+harness delivers injection only with the first tool result, such as Grok Build,
+the first response has none, so read the triad explicitly and in full until it
+arrives.
 The committed triad on the intended base is the Project Direction. Uncommitted,
-modified, or deleted triad files in a checkout are drafts: propose one through
-[project-direction](../index.md) (user confirmation, then a PR) or discard it.
-Overwriting a stale local copy is safe; Git keeps every committed state. When
+modified, or deleted triad files in a checkout are user-owned drafts: you MUST
+NOT discard, overwrite, or stage them without explicit user instruction. Propose
+confirmed changes through [project-direction](../index.md) (user confirmation,
+then a PR) in a separate workspace when the checkout has local drafts. When
 reading explicitly, read the committed version in full (`git show HEAD:OBJECTIVE.md`).
 The loader injects `HEAD` versions and lists drafts in `drafts`; a file with no
 committed version is injected with `source` `draft` and is unconfirmed, which

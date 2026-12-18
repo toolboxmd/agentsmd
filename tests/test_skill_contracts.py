@@ -581,7 +581,7 @@ class SkillContractTests(unittest.TestCase):
 
     def test_project_direction_evals_cover_task_to_objective_regression(self) -> None:
         payload = json.loads(
-            read_text("skills/operations/procedures/project-direction/evals/evals.json")
+            read_text("tests/fixtures/evals/project-direction/evals.json")
         )
         cases = " ".join(
             f"{case['prompt']} {case['expected_output']}"
@@ -629,7 +629,7 @@ class SkillContractTests(unittest.TestCase):
         self,
     ) -> None:
         payload = json.loads(
-            read_text("skills/operations/procedures/project-direction/evals/evals.json")
+            read_text("tests/fixtures/evals/project-direction/evals.json")
         )
         cases = " ".join(
             f"{case['prompt']} {case['expected_output']}"
@@ -926,7 +926,6 @@ class SkillContractTests(unittest.TestCase):
         self.assertIn("resolve it and its affected successors before proceeding", normalized)
         # This is a structural check, not proof that an agent follows the method.
         self.assertIn("[Current constraint](current-constraint.md)", skill)
-        self.assertIn("marketplace-project-record-regression.md", skill)
 
     def test_elon_procedure_routes_methods_without_duplicate_entrypoint(self) -> None:
         skill = read_text("skills/operations/procedures/elon-method/index.md")
@@ -984,14 +983,15 @@ class SkillContractTests(unittest.TestCase):
                 self.assertIn(required, reference)
 
     def test_retained_procedure_fixtures_identify_their_selection_boundary(self) -> None:
+        evals_root = ROOT / "tests/fixtures/evals"
         procedures = ROOT / "skills/operations/procedures"
-        fixtures = sorted(procedures.glob("*/evals/*.json"))
+        fixtures = sorted(evals_root.glob("*/*.json"))
         self.assertEqual(len(fixtures), 5)
         for path in fixtures:
             with self.subTest(path=path):
                 payload = json.loads(path.read_text())
-                self.assertEqual(payload["procedure_name"], path.parent.parent.name)
-                self.assertTrue((path.parent.parent / "index.md").is_file())
+                self.assertEqual(payload["procedure_name"], path.parent.name)
+                self.assertTrue((procedures / path.parent.name / "index.md").is_file())
                 self.assertNotIn("skill_name", payload)
                 if path.name == "procedure-selection.json":
                     self.assertEqual(payload["fixture_kind"], "procedure-selection")
@@ -1006,7 +1006,7 @@ class SkillContractTests(unittest.TestCase):
                     self.assertTrue(payload["evals"])
 
     def test_elon_method_selection_fixture_covers_reference_combinations(self) -> None:
-        payload = json.loads(read_text("skills/operations/procedures/elon-method/evals/procedure-selection.json"))
+        payload = json.loads(read_text("tests/fixtures/evals/elon-method/procedure-selection.json"))
         self.assertEqual(payload["fixture_kind"], "procedure-selection")
         self.assertEqual(payload["procedure_name"], "elon-method")
         cases = {case["branch"]: case for case in payload["queries"]}
@@ -1046,9 +1046,7 @@ class SkillContractTests(unittest.TestCase):
 
     def test_algorithm_records_real_marketplace_regression(self) -> None:
         evidence = " ".join(
-            read_text(
-                "skills/operations/procedures/elon-method/references/marketplace-project-record-regression.md"
-            ).split()
+            read_text("docs/marketplace-project-record-regression.md").split()
         )
         for required in (
             "toolboxmd/agentsmd#32",
@@ -1072,7 +1070,6 @@ class SkillContractTests(unittest.TestCase):
         for required in (
             "`GLOSSARY.md`",
             "`GLOSSARY-MAP.md`",
-            "read-only fallback",
             "Create files lazily",
             'root `GLOSSARY.md`',
             'root `GLOSSARY-MAP.md`',
@@ -1429,7 +1426,7 @@ class SkillContractTests(unittest.TestCase):
     def test_review_ready_pull_request_stacks_preserve_dependency_truth(
         self,
     ) -> None:
-        agents = read_text("skills/operations/references/orchestration.md")
+        agents = read_text("skills/operations/references/pr-stacks.md")
         glossary = " ".join(read_text("GLOSSARY.md").split())
         contract = " ".join(
             agents.split()
@@ -2228,15 +2225,15 @@ class SkillContractTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, skill)
 
-        agents = read_text("skills/operations/references/implementation.md")
-        normalized_agents = " ".join(agents.split())
+        router = read_text("skills/operations/SKILL.md")
+        normalized_router = " ".join(router.split())
         self.assertIn(
-            'dependent unresolved decisions prevent a reliable spec',
-            normalized_agents,
+            'Map dependent unresolved decisions',
+            normalized_router,
         )
         self.assertNotIn(
             "use `wayfinder` only when a large effort still has an unclear",
-            normalized_agents,
+            normalized_router,
         )
 
     def test_prototype_answers_a_typed_decision_issue(self) -> None:

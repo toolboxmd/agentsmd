@@ -272,7 +272,7 @@ class OperationsContractTests(unittest.TestCase):
             "unless the target repository's `AGENTS.md` lets agents merge; then follow its merge rule",
             core,
         )
-        orchestration = words(SKILL.parent / "references/orchestration.md")
+        pr_stacks = words(SKILL.parent / "references/pr-stacks.md")
         for clause in (
             "integration branch from the intended base",
             'target components there, stack dependencies, and retarget in merge order',
@@ -287,7 +287,7 @@ class OperationsContractTests(unittest.TestCase):
             "Other Human Gates remain",
         ):
             with self.subTest(clause=clause):
-                self.assertIn(clause, orchestration)
+                self.assertIn(clause, pr_stacks)
 
     def test_new_component_waits_for_a_reviewed_spec(self):
         # Regression from 2026-10-12 (#209): a planner dispatched two new
@@ -379,17 +379,17 @@ class OperationsContractTests(unittest.TestCase):
         ):
             with self.subTest(clause=clause):
                 self.assertIn(clause, delivery)
-        self.assertIn("`review/independent` `success` on the current head, or a recorded exemption", words(SKILL.parent / "references/orchestration.md"))
+        self.assertIn("`review/independent` `success` on the current head, or a recorded exemption", words(SKILL.parent / "references/pr-stacks.md"))
 
     def test_component_integration_cannot_complete_delivery_or_versioning(self):
-        orchestration = words(SKILL.parent / "references/orchestration.md")
+        pr_stacks = words(SKILL.parent / "references/pr-stacks.md")
         for clause in (
             'Component Issues stay open with integration evidence',
             "only the final PR carries closing linkage",
             'After authorized delivery',
             '[finalize](finalization.md)',
         ):
-            self.assertIn(clause, orchestration)
+            self.assertIn(clause, pr_stacks)
         self.assertIn('Internal integration and open/review-ready PRs are not terminal', words(SKILL.parent / "references/finalization.md"))
         delivery = words(SKILL.parent / "references/delivery.md")
         self.assertIn("Components are unreleased checkpoints", delivery)
@@ -408,7 +408,9 @@ class OperationsContractTests(unittest.TestCase):
         sweep = "When a planner starts or resumes work in a repository, list its worktrees"
         self.assertIn(sweep, words(references / "implementation.md"))
         for clause in (
-            "those whose PR is merged or closed, that are clean, and hold no commits missing from their remote branch or the base; first stop the processes running inside them",
+            "apply the retirement and active-writer safety checks in [finalization](finalization.md)",
+            "you MUST NOT stop processes or remove a checkout belonging to an active or unknown writer",
+            "eligible clean worktree whose writer is confirmed idle with no queued or pending work and that holds no commits missing from its remote branch or the base",
             "A commit is not missing when its changes are already in the base under another SHA, as after a rebase or squash merge; check this before keeping a worktree",
             "Report any other worktree whose PR is merged or closed to the user, with its changed files and the change's nature in one line, stating what remains unmerged and how that was checked, and keep it until the user decides",
         ):
@@ -540,10 +542,12 @@ class OperationsContractTests(unittest.TestCase):
     def test_moved_procedures_have_one_owner(self):
         markers = {
             "finalization": 'Begin only after review',
-            "reconciliation": "The approval record carries a canonical SHA-256",
+            "reconciliation": "Bind one approved manifest identity across the request, mutation, recovery, and restoration",
             "repository-setup": "one complete setup bundle",
             "verification": 'exact user-approved prose replacement, matching expected-text assertions',
-            "orchestration": "Keep a dependent Issue natively blocked",
+            "orchestration": "Seed a fresh child with repository",
+            "pr-stacks": "Keep a dependent Issue natively blocked",
+            "issue-disposition": "File Issues for actionable work",
             "delivery": "Every deployable artifact is built once",
         }
         documents = [ROOT / "global/AGENTS.md", *SKILL.parent.glob("references/*.md")]

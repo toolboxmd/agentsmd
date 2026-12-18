@@ -49,7 +49,7 @@ not completing it. A clear microfix stays direct.
 | Before delegating to another agent (a subagent, spawned thread, or worker CLI), coordinating dependencies, or recovering a handoff | [Orchestration](references/orchestration.md) |
 | Before opening or updating a PR, claiming readiness, or choosing or running proof or review | [Verification](references/verification.md); [code review](procedures/code-review/index.md) for review findings |
 | Create or repair product-driving verification instructions | [Project verification](procedures/project-verification/index.md) |
-| Before editing a `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, or other agent instructions | [Writing for agents](procedures/writing-for-agents/index.md); [prose](procedures/technical-writing/references/prose.md) before editing a `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, or other agent instructions; [SKILL-MECHANICS.md](procedures/writing-for-agents/SKILL-MECHANICS.md) before editing a `SKILL.md` or a Skill description |
+| Before editing a `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, or other agent instructions | [Writing for agents](procedures/writing-for-agents/index.md); [prose](procedures/technical-writing/references/prose.md); [SKILL-MECHANICS.md](procedures/writing-for-agents/SKILL-MECHANICS.md) before editing a `SKILL.md` or a Skill description |
 | Before editing a README, CHANGELOG, `docs/` page, or other human-facing documentation | [Technical writing](procedures/technical-writing/index.md) and [prose](procedures/technical-writing/references/prose.md) |
 | Learn from corrections, repeated friction, or requested reflection | [Reflection](procedures/reflection/index.md) |
 | Before editing `PREFERENCES.md` | [Preferences pruning](procedures/reflection/references/preferences-pruning.md) |

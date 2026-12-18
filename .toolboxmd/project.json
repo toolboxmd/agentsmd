@@ -22,7 +22,7 @@
       "docs/opencode.md",
       "docs/musecode.md",
       "docs/antigravity.md",
-      "skills/operations/references/scoped-proof.md",
+      "docs/scoped-proof.md",
       "skills/operations/procedures/project-direction/references/context.md"
     ],
     "requirements": [
@@ -33,7 +33,9 @@
       "skills/operations/references/delivery.md",
       "skills/operations/references/finalization.md",
       "skills/operations/references/implementation.md",
+      "skills/operations/references/issue-disposition.md",
       "skills/operations/references/orchestration.md",
+      "skills/operations/references/pr-stacks.md",
       "skills/operations/references/reconciliation.md",
       "skills/operations/references/repository-setup.md",
       "skills/operations/references/verification.md"

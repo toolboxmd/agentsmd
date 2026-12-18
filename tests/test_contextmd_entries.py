@@ -31,8 +31,16 @@ def problems(path: Path, skills: Path = ROOT / "skills") -> list[str]:
     if fields.get("must-know-before") != ["true"]:
         found.append("not must-know-before")
     commands = fields.get("command", [])
-    if not commands or not all(c.split() for c in commands):
-        found.append("missing or empty command")
+    paths = fields.get("path", [])
+    errors = fields.get("error", [])
+    if not (commands or paths or errors):
+        found.append("missing exact key")
+    if commands and not all(c.split() for c in commands):
+        found.append("empty command")
+    if paths and not all(p.strip() for p in paths):
+        found.append("empty path")
+    if errors and not all(e.strip() for e in errors):
+        found.append("empty error")
     targets = fields.get("target", [])
     if len(targets) != 1 or not targets[0]:
         found.append("needs one target")
@@ -77,8 +85,13 @@ class ContextmdEntries(unittest.TestCase):
             good = "id: x\ncommand: git commit\nmust-know-before: true\ntarget: ../skills/proc.md"
             cases = {
                 "good": (good, []),
+                "good-path": (good.replace("command: git commit", "path: **/AGENTS.md"), []),
                 "empty-command": (good.replace("command: git commit", "command:"),
-                                  ["missing or empty command"]),
+                                  ["empty command"]),
+                "empty-path": (good.replace("command: git commit", "path:"),
+                               ["empty path"]),
+                "missing-key": (good.replace("command: git commit\n", ""),
+                                ["missing exact key"]),
                 "unknown-field": (good + "\nunknown: value", ["unknown field 'unknown'"]),
                 "absolute-target": (good.replace("../skills/proc.md", "/skills/proc.md"),
                                     ["target must be relative to resolve in every clone"]),

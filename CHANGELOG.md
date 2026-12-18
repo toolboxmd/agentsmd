@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.5] - 2026-12-18
+
+### Changed
+
+- Resolve instruction contradictions, prune bloat, split orchestration.md, and expand ContextMD on-demand rules (#337)
+
 ## [17.14.4] - 2026-12-18
 
 ### Changed

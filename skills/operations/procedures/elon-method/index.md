@@ -21,6 +21,4 @@ or tradeoffs, not ceremonial method narration.
 
 Algorithm owns the ordered procedure. Current constraint supports selection,
 never skips steps 1-3. First principles and idiot index provide evidence when
-triggered; a pricing question may stop after idiot index. The [Marketplace
-regression](references/marketplace-project-record-regression.md) is evidence,
-not an ordinary-work template.
+triggered; a pricing question may stop after idiot index.

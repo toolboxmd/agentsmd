@@ -17,7 +17,7 @@ class DeliverySystemContractTests(unittest.TestCase):
         cls.agents_words = " ".join(cls.agents.split())
         cls.modules = {
             name: " ".join((ROOT / f"skills/operations/references/{name}.md").read_text().split())
-            for name in ("orchestration", "verification", "delivery")
+            for name in ("orchestration", "pr-stacks", "verification", "delivery")
         }
         cls.skill = (ROOT / "skills/operations/procedures/delivery-profile/index.md").read_text(
             encoding="utf-8"
@@ -61,7 +61,8 @@ class DeliverySystemContractTests(unittest.TestCase):
         for phrase in required:
             with self.subTest(phrase=phrase):
                 owner = (
-                    "orchestration" if phrase in ("Sequential direct work", "Independent worktree pull requests", "Dependent stacked pull requests", "Tightly coupled single-writer integration", "earliest layer owning failed acceptance")
+                    "pr-stacks" if phrase == "earliest layer owning failed acceptance"
+                    else "orchestration" if phrase in ("Sequential direct work", "Independent worktree pull requests", "Dependent stacked pull requests", "Tightly coupled single-writer integration")
                     else "delivery" if phrase in ("highest semantic impact", "built once", "immutable digest", "promoted unchanged", "none, generated, narrative, or runtime", "major version", "complete website review", "SEO impact")
                     else "verification"
                 )
@@ -83,7 +84,8 @@ class DeliverySystemContractTests(unittest.TestCase):
         for phrase in required:
             with self.subTest(phrase=phrase):
                 owner = (
-                    "orchestration" if phrase in ("Sequential direct work", "Independent worktree pull requests", "Dependent stacked pull requests", "Tightly coupled single-writer integration", "earliest layer owning failed acceptance")
+                    "pr-stacks" if phrase == "earliest layer owning failed acceptance"
+                    else "orchestration" if phrase in ("Sequential direct work", "Independent worktree pull requests", "Dependent stacked pull requests", "Tightly coupled single-writer integration")
                     else "delivery" if phrase in ("highest semantic impact", "built once", "immutable digest", "promoted unchanged", "none, generated, narrative, or runtime", "major version", "complete website review", "SEO impact")
                     else "verification"
                 )

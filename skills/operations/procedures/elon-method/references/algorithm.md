@@ -45,6 +45,3 @@ task. Recurring orchestration still waits for step 5 and its authority boundary.
 
 The core owns authority, Project Direction, explicit user constraints, and
 user-owned dirty work. Operations owns required proof and review.
-
-The [Marketplace regression](marketplace-project-record-regression.md) records
-an earlier failure to delete machinery before implementation.
