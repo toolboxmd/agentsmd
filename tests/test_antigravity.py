@@ -43,7 +43,7 @@ class AntigravityTests(unittest.TestCase):
             self.assertEqual(len(handlers), 1)
             self.assertEqual(
                 handlers[0]["matcher"],
-                "run_command|read_file|.*delegate_task|.*t3_thread_launch",
+                "run_command|read_file|.*delegate_task|.*t3_thread_launch|.*tool_call",
             )
             handlers = handlers[0]["hooks"]
         self.assertEqual(len(handlers), 1)
@@ -103,7 +103,7 @@ class AntigravityTests(unittest.TestCase):
                     if event == "PreToolUse":
                         self.assertEqual(
                             handlers[0]["matcher"],
-                            "run_command|read_file|.*delegate_task|.*t3_thread_launch",
+                            "run_command|read_file|.*delegate_task|.*t3_thread_launch|.*tool_call",
                         )
                         handlers = handlers[0]["hooks"]
                         payload["toolCall"] = {"name": "run_command", "args": {

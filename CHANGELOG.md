@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.4] - 2026-12-18
+
+### Changed
+
+- Reduce hook startup work, refresh session caches and check cross-project tool targets.
+
 ## [17.14.3] - 2026-12-18
 
 ### Changed

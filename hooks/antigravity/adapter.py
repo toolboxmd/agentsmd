@@ -1,35 +1,16 @@
 """Adapt Antigravity's plugin hook protocol to the shared direction loader."""
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
-from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 EVENTS = {"SessionStart": "SessionStart", "PreInvocation": "UserPromptSubmit",
           "PreToolUse": "PreToolUse"}
-_MODULES: dict[str, ModuleType] = {}
-
-
-def _load_script(name: str, path: Path) -> ModuleType:
-    key = str(path)
-    if key in _MODULES:
-        return _MODULES[key]
-    bin_dir = str(path.parent)
-    if bin_dir not in sys.path:
-        sys.path.insert(0, bin_dir)
-    loader = importlib.machinery.SourceFileLoader(name, key)
-    spec = importlib.util.spec_from_loader(name, loader)
-    if spec is None:
-        raise RuntimeError(f"could not load {path}")
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    _MODULES[key] = module
-    return module
+sys.path.insert(0, str(ROOT / "bin"))
+from agentsmd_dispatch import handle_hook
 
 
 def step(message: str) -> dict:
@@ -72,7 +53,7 @@ def response(event: str, payload: dict) -> dict:
                 if args.get(src) is not None:
                     mapped[dst] = args[src]
             normalized.update(tool_name="read_file", tool_input=mapped)
-        elif name.endswith(("delegate_task", "t3_thread_launch")):
+        elif name.endswith(("delegate_task", "t3_thread_launch", "tool_call")):
             if not isinstance(args, dict):
                 raise ValueError(f"expected {name} args")
             normalized.update(tool_name=name, tool_input=args)
@@ -84,8 +65,7 @@ def response(event: str, payload: dict) -> dict:
     if prior_data is None:
         os.environ["AGENTSMD_PROJECT_DIRECTION_DATA"] = str(profile / "agentsmd")
     try:
-        direction = _load_script("agentsmd_project_direction", ROOT / "bin/project-direction")
-        returncode, output, stderr = direction.handle_hook(normalized, harness="antigravity")
+        returncode, output, stderr = handle_hook(normalized, harness="antigravity")
     finally:
         if prior_data is None:
             os.environ.pop("AGENTSMD_PROJECT_DIRECTION_DATA", None)
@@ -103,8 +83,7 @@ def response(event: str, payload: dict) -> dict:
     if context := output.get("hookSpecificOutput", {}).get("additionalContext"):
         steps.append(step(context))
         if output["hookSpecificOutput"]["hookEventName"] == "SessionStart":
-            routing = _load_script("agentsmd_operations_routing", ROOT / "bin/operations-routing")
-            steps.append(step(routing.context()))
+            steps.append(step(output["operationsRouting"]))
     if warning := output.get("systemMessage"):
         steps.append(step(warning))
     return {"injectSteps": steps}

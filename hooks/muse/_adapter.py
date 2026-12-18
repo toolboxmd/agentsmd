@@ -4,21 +4,22 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 from pathlib import Path
-import runpy
 import sys
 
 
+# Muse 1.4 rejects matcher in the native manifest. Match here before loading the CLI.
+PRE_TOOL_MATCHER = re.compile("Bash|bash|shell|local_shell|exec_command|run_terminal_command|Read|read_file|.*delegate_task|.*t3_thread_launch|.*tool_call")
+
+
 def _exec_in_process(target: Path, argv: list[str], raw: bytes) -> int:
-    # Fall back to subprocess only if target has a non-Python shebang.
-    try:
-        with target.open("rb") as handle:
-            first_line = handle.readline(128)
-    except OSError:
-        first_line = b""
-    if first_line.startswith(b"#!") and b"python" not in first_line.lower():
+    module = "agentsmd_dispatch" if target.name == "project-direction" else "agentsmd_routing"
+    if not (target.parent / f"{module}.py").is_file():
+        # Detached adapters may still point at an older, standalone executable.
         import subprocess
-        return subprocess.run([str(target), *argv], input=raw, check=False).returncode
+        command = [str(target)] if os.access(target, os.X_OK) else [sys.executable, str(target)]
+        return subprocess.run([*command, *argv], input=raw, check=False).returncode
 
     saved_argv = sys.argv
     saved_stdin = sys.stdin
@@ -29,16 +30,11 @@ def _exec_in_process(target: Path, argv: list[str], raw: bytes) -> int:
     sys.argv = [str(target), *argv]
     sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="surrogateescape")
     try:
-        runpy.run_path(str(target), run_name="__main__")
-        return 0
-    except SystemExit as exit_signal:
-        code = exit_signal.code
-        if code is None:
-            return 0
-        if isinstance(code, int):
-            return code
-        sys.stderr.write(f"{code}\n")
-        return 1
+        if module == "agentsmd_dispatch":
+            from agentsmd_dispatch import main
+            return main(argv)
+        from agentsmd_routing import main
+        return main()
     finally:
         sys.argv = saved_argv
         sys.stdin = saved_stdin
@@ -63,6 +59,10 @@ def run(event: str, executable: str = "project-direction") -> int:
                     if key == canonical.lower():
                         payload["hook_event_name"] = canonical
                         break
+            tool = payload.get("tool_name")
+            if (payload.get("hook_event_name") == "PreToolUse" and isinstance(tool, str)
+                    and tool and not PRE_TOOL_MATCHER.fullmatch(tool)):
+                return 0
             tool_input = payload.get("tool_input")
             if isinstance(tool_input, str):
                 try:

@@ -156,7 +156,7 @@ muse plugins install "$AGENTSMD_DIR" --scope user --json
 muse plugins inspect agentsmd --json
 ```
 
-Review and approve each of the five hooks with
+Review and approve each of the four hooks with
 `muse plugins approve agentsmd:hook:<hook-id> --json`, then verify every hook
 is `trusted_enabled`. [Muse setup](docs/musecode.md) lists the exact commands.
 The native plugin supplies `operations`; do not add shared-directory Skill links.
@@ -305,7 +305,7 @@ healthy and carries your private preferences.
 | Harness | Delivering events | Ignored or inert events | Delivery mechanism | Fallback that still applies |
 | --- | --- | --- | --- | --- |
 | Codex | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | The loader emits nothing on `PreToolUse`; it runs only the Elon gate | Plugin hook (`hooks/hooks.json`) | Explicit reading after a subagent's private compaction |
-| Claude Code | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | The loader emits nothing on `PreToolUse`; it runs only the Elon gate | Plugin hook (`hooks/hooks.json`), plus the `operations` pointer from `hooks/claude.json` at `SessionStart` | Explicit reading when the hook reports a problem; `UserPromptSubmit` and `SubagentStart` delivery was not separately exercised live |
+| Claude Code | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | The loader emits nothing on `PreToolUse`; it runs only the Elon gate | Plugin hook (`hooks/hooks.json`), including the `operations` pointer at `SessionStart` | Explicit reading when the hook reports a problem; `UserPromptSubmit` and `SubagentStart` delivery was not separately exercised live |
 | Grok Build | `PreToolUse`, on the first tool call of a session | `SessionStart`, `UserPromptSubmit`, `SubagentStart`: Grok discards their output | Owned global hook file from `bin/agentsmd-grok-hook` | Explicit reading for the first response, before the first tool call |
 | OpenCode | Every session, appended to the system prompt | OpenCode has no such lifecycle events | Plugin `experimental.chat.system.transform` (1.x) or `session.hook("context")` (2.x), which also appends the `operations` pointer; `tool.execute.before` (1.x) or `tool.hook("execute.before")` (2.x) runs the Elon gate | Explicit reading when the plugin reports a problem |
 | Antigravity CLI | `SessionStart` and changed context at `PreInvocation` | `PreToolUse` runs only the Elon gate | Global hook steps persist in history | Subagent and post-compaction delivery unverified |
@@ -364,7 +364,7 @@ new project can start.
 
 **The `operations` pointer.** Codex and Grok Build load the `operations` Skill
 from its description on their own. Claude Code and OpenCode often do not; Muse
-also receives the pointer. On these harnesses `bin/operations-routing` adds one
+also receives the pointer. On these harnesses the direction loader adds one
 short note at session start: use
 `operations` at the start of every task and before each new kind of action, and
 read the procedure it links in full. [The #174 benchmark](docs/work/174-routing-injection/results.md)

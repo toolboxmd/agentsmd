@@ -661,7 +661,7 @@ class SkillContractTests(unittest.TestCase):
     def test_project_direction_currentness_contract_is_consistent(self) -> None:
         agents = " ".join(read_text("skills/operations/procedures/project-direction/references/context.md").split())
         skill = " ".join(read_text("skills/operations/procedures/project-direction/index.md").split())
-        loader = read_text("bin/project-direction")
+        loader = read_text("bin/agentsmd_direction.py")
 
         self.assertIn('[context](references/context.md)', skill)
         for contract in (agents,):
