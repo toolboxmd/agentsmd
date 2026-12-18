@@ -275,6 +275,24 @@ class OpenCodePluginTests(unittest.TestCase):
                 self.assertIn("status 3", lines[0])
                 self.assertIn("operations pointer was not loaded", lines[1])
 
+    def test_routing_recovers_after_transient_failure(self):
+        module = self.base / "clone/opencode" / PLUGIN.name
+        module.parent.mkdir(parents=True)
+        shutil.copyfile(PLUGIN, module)
+        routing = self.base / "clone/bin/operations-routing"
+        routing.parent.mkdir()
+        routing.write_text("""#!/bin/sh
+if ! test -f "$0.ready"; then
+    touch "$0.ready"
+    exit 1
+fi
+echo '{"hookSpecificOutput":{"additionalContext":"recovered"}}'
+""")
+        routing.chmod(0o755)
+        report, stderr = self.transform(self.repository, module=module, calls=2)
+        self.assertEqual(report["system"], ["recovered"])
+        self.assertEqual(stderr.count("operations pointer"), 1)
+
     def test_one_session_keeps_the_same_system_bytes_across_a_commit(self) -> None:
         # A process-global freeze would also pin a second session to the first
         # payload. A fresh loader call after the commit is the independent oracle.

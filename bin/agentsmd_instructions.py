@@ -155,7 +155,7 @@ def git_dir_paths(root: Path) -> tuple[Path, Path] | None:
 
 @contextmanager
 def _checkout_lock(root: Path) -> Iterator[None]:
-    """Serialize mutating canonical-checkout restores across concurrent hooks."""
+    """Serialize mutating canonical-checkout restores across concurrent maintenance calls."""
     paths = git_dir_paths(root)
     lock_dir = paths[0] if paths is not None else (root / ".git")
     if os.name == "nt" or not lock_dir.is_dir():
@@ -186,8 +186,63 @@ def _git(root: Path, *arguments: str):
         return None
 
 
-def guard_checkout(report: dict[str, Any]) -> dict[str, Any]:
-    """Restore a clean merged branch, otherwise flag an off-release source clone.
+def _restore_merged(root: Path, report: dict[str, Any], previous_branch: str) -> bool:
+    """Explicit maintenance only. Caller holds the checkout lock."""
+    def read(*args):
+        result = _git(root, *args)
+        return result.stdout.strip() if result is not None and result.returncode == 0 else None
+
+    def refresh():
+        updated = inspect_target(Path(report["target"]),
+                                 Path(report["source"]) if "source" in report else None)
+        if not updated.get("healthy") or read("ls-files", "--deleted") != "":
+            return False
+        report.update(updated)
+        return True
+
+    current = read("symbolic-ref", "-q", "HEAD")
+    if current == "refs/heads/main":
+        return refresh()  # A concurrent maintenance call finished first.
+    if current != "refs/heads/" + previous_branch:
+        return False
+    if read("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") != "":
+        return False
+    main = read("rev-parse", "--verify", "refs/heads/main")
+    upstream = read("rev-parse", "--verify", "refs/remotes/origin/main")
+    if not main or not upstream:
+        return False
+    if any(read("merge-base", "--is-ancestor", ref, upstream) is None for ref in ("HEAD", main)):
+        return False
+    trees = read("worktree", "list", "--porcelain")
+    if not trees or "branch refs/heads/main" in trees.splitlines():
+        return False
+
+    # Advance the unused branch first. A locked ref must leave no staged merge.
+    old_hash = report["sha256"]
+    restored = False
+    advanced = _git(root, "update-ref", "refs/heads/main", upstream, main)
+    if advanced is not None and advanced.returncode != 0:
+        return False
+    try:
+        if advanced is None or read("switch", "main") is None:
+            return False
+        if (read("symbolic-ref", "-q", "HEAD") != "refs/heads/main"
+                or read("rev-parse", "HEAD") != upstream or not refresh()):
+            return False
+        report.update(status="source-checkout-restored", restored_from=previous_branch,
+                      restored_from_sha256=old_hash)
+        restored = True
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+    finally:
+        # A timeout may follow a successful mutation. Never discard concurrent edits.
+        if not restored and read("switch", previous_branch) is not None:
+            _git(root, "update-ref", "refs/heads/main", main, upstream)
+
+
+def guard_checkout(report: dict[str, Any], *, restore_merged: bool = False) -> dict[str, Any]:
+    """Report checkout health. Only explicit maintenance can restore a merged branch.
 
     A thread can check out another commit in the live clone; the link still
     resolves, so only the clone's Git state shows the damage.
@@ -202,7 +257,8 @@ def guard_checkout(report: dict[str, Any]) -> dict[str, Any]:
     git = f"git -C {quoted}"
     branch = _git(root, "symbolic-ref", "-q", "HEAD")
     deleted = _git(root, "ls-files", "--deleted")
-    if (branch is None or branch.returncode > 1 or
+    status = _git(root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
+    if (status is None or status.returncode != 0 or branch is None or branch.returncode > 1 or
             deleted is None or deleted.returncode != 0):
         # A Git clone whose state cannot be read is not proven safe.
         report.update(
@@ -212,75 +268,17 @@ def guard_checkout(report: dict[str, Any]) -> dict[str, Any]:
                 f"`{git} status` and fix what it reports, then rerun inspect. "
                 + REREAD_ACTION))
         return report
+    report["checkout_dirty"] = bool(status.stdout)
     # --short may produce heads/<name> when a tag shares the branch name;
     # stripping the known namespace preserves a usable git switch argument.
     branch_name = branch.stdout.strip().removeprefix("refs/heads/")
     if branch_name != "main":
         tag = _git(root, "tag", "--points-at", "HEAD")
         if tag is None or tag.returncode != 0 or not tag.stdout.strip():
-            previous_branch = branch_name
-            # Detached release installs and unreadable tag state stay untouched.
-            if previous_branch and tag is not None and tag.returncode == 0:
+            if restore_merged and branch_name and tag is not None and tag.returncode == 0:
                 with _checkout_lock(root):
-                    # Another concurrent hook may have restored main while we waited.
-                    recheck = _git(root, "symbolic-ref", "-q", "HEAD")
-                    if (recheck is not None and recheck.returncode == 0
-                            and recheck.stdout.strip() == "refs/heads/main"):
-                        refreshed = inspect_target(
-                            Path(report["target"]),
-                            Path(report["source"]) if "source" in report else None)
-                        missing = _git(root, "ls-files", "--deleted")
-                        if (refreshed.get("healthy") and missing is not None
-                                and missing.returncode == 0 and not missing.stdout):
-                            report.update(refreshed)
-                            return report
-                    clean = _git(root, "status", "--porcelain", "--untracked-files=all",
-                                 "--ignore-submodules=none")
-                    main = _git(root, "rev-parse", "--verify", "refs/heads/main")
-                    upstream = _git(root, "rev-parse", "--verify", "refs/remotes/origin/main")
-                    if (clean is not None and clean.returncode == 0 and not clean.stdout and
-                            main is not None and main.returncode == 0 and
-                            upstream is not None and upstream.returncode == 0):
-                        contained = _git(root, "merge-base", "--is-ancestor", "HEAD", upstream.stdout.strip())
-                        forward = _git(root, "merge-base", "--is-ancestor", main.stdout.strip(), upstream.stdout.strip())
-                        if (contained is not None and contained.returncode == 0 and
-                                forward is not None and forward.returncode == 0):
-                            restored = False
-                            try:
-                                switched = _git(root, "switch", "main")
-                                if switched is not None and switched.returncode == 0:
-                                    merged = _git(root, "merge", "--ff-only", "refs/remotes/origin/main")
-                                    if merged is not None and merged.returncode == 0:
-                                        # Switching can change the contract bytes and hashes.
-                                        refreshed = inspect_target(
-                                            Path(report["target"]),
-                                            Path(report["source"]) if "source" in report else None)
-                                        current = _git(root, "symbolic-ref", "-q", "HEAD")
-                                        head = _git(root, "rev-parse", "HEAD")
-                                        missing = _git(root, "ls-files", "--deleted")
-                                        if (refreshed.get("healthy") and current is not None and
-                                                current.returncode == 0 and current.stdout.strip() == "refs/heads/main" and
-                                                head is not None and head.returncode == 0 and
-                                                head.stdout.strip() == upstream.stdout.strip() and
-                                                missing is not None and missing.returncode == 0 and not missing.stdout):
-                                            report.update(refreshed, status="source-checkout-restored",
-                                                          restored_from=previous_branch,
-                                                          restored_from_sha256=report["sha256"])
-                                            restored = True
-                                            return report
-                            except (OSError, ValueError, RuntimeError):
-                                # A failed re-inspection must also undo the switch.
-                                pass
-                            finally:
-                                if not restored:
-                                    # A timeout may follow a successful Git mutation. Switch
-                                    # back before restoring main's ref. The original tree was
-                                    # clean, so discard only changes from our failed merge.
-                                    # Compare-and-swap protects refs; never delete a branch.
-                                    returned = _git(root, "switch", "--discard-changes", previous_branch)
-                                    if returned is not None and returned.returncode == 0:
-                                        _git(root, "update-ref", "refs/heads/main",
-                                             main.stdout.strip(), upstream.stdout.strip())
+                    if _restore_merged(root, report, branch_name):
+                        return report
             head = _git(root, "rev-parse", "--short", "HEAD")
             report.update(
                 healthy=False, status="source-checkout-off-release",
@@ -394,7 +392,7 @@ def context_payload(harness: str = "codex", require_unambiguous: bool = False, *
                 "action": "Inspect the native global link; suspend previously loaded preferences until resolved. Do not substitute project-local preferences or the example."}}
         if require_unambiguous:
             # Legacy hooks select Codex only when other configured harnesses cannot
-            # imply a different source. Never infer harness identity from inherited env.
+            # imply a different source. Host-specific hook markers are resolved before this fallback.
             for other in HARNESSES:
                 if other == harness:
                     continue

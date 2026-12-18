@@ -2146,15 +2146,12 @@ def handle_hook(
             None,
         )
     event = event_value
-    # The unqualified shared plugin command can be Claude Code. Apply its
-    # Bash limit without changing harness selection for direction delivery.
-    gate_harness = "claude" if require_unambiguous and os.environ.get("CLAUDE_PROJECT_DIR") else harness
     session = event_input.get("session_id")
     if (event == "SessionStart" or (event == "PreToolUse" and harness == "grok")) and (
             isinstance(session, str) and session and cwd_value):
-        TargetRules(gate_harness, session, Path(cwd_value)).start()
+        TargetRules(harness, session, Path(cwd_value)).start()
     if event == "PreToolUse":
-        blocked = tool_gate(event_input, cwd_value, gate_harness)
+        blocked = tool_gate(event_input, cwd_value, harness)
         if blocked is not None:
             return 2, None, blocked + "\n"
     # Only Grok reads hook output on a tool call, so PreToolUse stays inert on
@@ -2246,9 +2243,7 @@ def handle_hook(
         first_only = grok or harness in {"opencode", "antigravity"}
         if event == start_event and (start_sha is None or not first_only):
             try:
-                # Native instructions loaded before this hook may have been
-                # replaced by checkout restoration. Record those loaded bytes.
-                start_sha = instructions.get("restored_from_sha256", current_sha)
+                start_sha = current_sha
                 write_cached(session_key, "global_sha256", start_sha)
             except OSError:
                 start_sha = None
@@ -2348,6 +2343,8 @@ def main(argv: list[str]) -> int:
     # the harness, so its canonical source and preferences resolve under GROK_HOME
     # instead of the Codex default.
     resolved_harness = selected_harness or ("grok" if grok_hook() else None)
+    if resolved_harness is None and os.environ.get("CLAUDE_PROJECT_DIR"):
+        resolved_harness = "claude"
     harness = resolved_harness or "codex"
     # Only an unidentified harness needs the other configured sources to agree.
     require_unambiguous = resolved_harness is None

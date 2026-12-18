@@ -125,6 +125,24 @@ class AntigravityTests(unittest.TestCase):
         self.assertEqual(path.read_text(), original)
         self.assertFalse(os.path.lexists(config / "skills/operations"))
 
+    def test_upgrade_owned_group_and_preflight_foreign_skill(self):
+        self.global_setup("install")
+        config = self.base / ".gemini/config"
+        path = config / "hooks.json"
+        current = path.read_text()
+        self.assertTrue(current.endswith("  }\n}\n"))
+        old = current.replace("run_command|read_file", "run_command")
+        path.write_text(old)
+        report = json.loads(self.global_setup("inspect", check=False).stdout)
+        self.assertEqual(report["hooks"], "owned-outdated")
+        self.global_setup("install")
+        self.assertEqual(path.read_text(), current)
+        link = config / "skills/operations"
+        link.unlink()
+        link.mkdir()
+        self.assertEqual(self.global_setup("uninstall", check=False).returncode, 2)
+        self.assertEqual(path.read_text(), current)
+
     def test_global_manager_preserves_foreign_and_ambiguous_entries(self):
         config = self.base / ".gemini/config"
         config.mkdir(parents=True)
@@ -149,7 +167,8 @@ class AntigravityTests(unittest.TestCase):
         self.assertNotEqual(self.global_setup("uninstall", check=False).returncode, 0)
         self.assertEqual(json.loads(path.read_text()), doc)
         link = config / "skills/operations"
-        self.assertFalse(os.path.lexists(link))
+        self.assertTrue(link.is_symlink())
+        link.unlink()
         path.unlink()
         link.mkdir()
         self.assertNotEqual(self.global_setup("install", check=False).returncode, 0)

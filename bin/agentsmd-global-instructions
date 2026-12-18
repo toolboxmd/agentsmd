@@ -167,6 +167,8 @@ def parser() -> argparse.ArgumentParser:
     inspect_command = subcommands.add_parser(
         "inspect", help="Report whether a global instruction target is healthy."
     )
+    inspect_command.add_argument("--restore-merged", action="store_true",
+                                 help="Switch a clean merged branch to main and fast-forward it.")
     inspect_command.add_argument("--target", type=absolute)
     inspect_command.add_argument("--harness", "--host", choices=HARNESSES, default="codex",
                                  help="Agent harness; --host is a permanent alias that installed hooks pass.")
@@ -228,7 +230,8 @@ def main() -> int:
                     return emit(error, 2)
             else:
                 source = None
-            report = guard_checkout(inspect_target(arguments.target, source))
+            report = guard_checkout(inspect_target(arguments.target, source),
+                                    restore_merged=arguments.restore_merged)
             return emit(report, 0 if report["healthy"] else 2)
         return install(
             arguments.source,
