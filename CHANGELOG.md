@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.1] - 2026-12-18
+
+### Changed
+
+- Keep cached target AGENTS.md reads valid across unrelated HEAD commits and mention Read/read_file in block hint (#330)
+
 ## [17.14.0] - 2026-12-16
 
 ### Added
