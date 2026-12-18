@@ -31,7 +31,7 @@ class SharedPreferencesTests(unittest.TestCase):
         self.project = self.root / 'unrelated'
         self.project.mkdir()
         self.env = {key: value for key, value in os.environ.items()
-                    if key not in {'AGENTSMD_HOST', 'CODEX_HOME', 'GEMINI_HOME', 'GROK_HOME', 'GROK_HOOK_NAME', 'CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR',
+                    if key not in {'CLAUDE_PROJECT_DIR', 'AGENTSMD_HOST', 'CODEX_HOME', 'GEMINI_HOME', 'GROK_HOME', 'GROK_HOOK_NAME', 'CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR',
                                    'XDG_CONFIG_HOME', 'PLUGIN_DATA', 'CLAUDE_PLUGIN_DATA', 'GROK_PLUGIN_DATA'}}
         self.env.update(HOME=str(self.home), AGENTSMD_PROJECT_DIRECTION_DATA=str(self.root / 'cache'))
 
@@ -297,6 +297,18 @@ class SharedPreferencesTests(unittest.TestCase):
         self.private.mkdir()
         self.assertEqual(self.hook('SessionStart')['preferences']['status'], 'unreadable')
         self.assertEqual(self.install()['preferences']['action'], 'preserved')
+
+    def test_unqualified_claude_hook_uses_claude_source(self):
+        self.install('claude')
+        self.env['CLAUDE_PROJECT_DIR'] = str(self.project)
+        for stale in (False, True):
+            if stale:
+                target = self.home / '.codex/AGENTS.md'
+                target.parent.mkdir()
+                target.symlink_to(self.example)
+            report = self.hook('SessionStart')['instructions']
+            self.assertEqual(report['status'], 'valid-stable-link')
+            self.assertEqual(report['resolved_target'], str(self.source))
 
     def test_hook_host_selection_refuses_conflicts_and_honors_explicit_override(self):
         self.install()

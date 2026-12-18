@@ -30,7 +30,12 @@ const PLUGIN_ID = "agentsmd-project-direction";
 const LOG_PREFIX = "agentsmd-project-direction:";
 const LOADER = ["bin", "project-direction"];
 const ROUTING = ["bin", "operations-routing"];
-const MAX_OUTPUT_BYTES = 1048576;
+const SPAWN_OPTIONS = {
+  encoding: "utf8",
+  maxBuffer: 1048576,
+  timeout: 10000,
+  killSignal: "SIGKILL",
+};
 
 let reported = false;
 // SessionStart includes live Git facts such as git.head.sha. Rebuilding it on
@@ -60,19 +65,20 @@ let routing = null;
 let routingReported = false;
 
 function loadRouting() {
-  if (routing || routingReported) {
+  if (routing) {
     return routing;
   }
   try {
-    const result = spawnSync(loaderPath(ROUTING), [], {
-      encoding: "utf8",
-      maxBuffer: MAX_OUTPUT_BYTES,
-    });
+    const result = spawnSync(loaderPath(ROUTING), [], SPAWN_OPTIONS);
+    if (result.error || result.status !== 0) {
+      throw result.error || new Error(`routing exited with status ${result.status}`);
+    }
     const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
     if (typeof context === "string" && context) {
       routing = context;
     }
   } catch (error) {
+    if (routingReported) return null;
     routingReported = true;
     process.stderr.write(
       `${LOG_PREFIX} the operations pointer was not loaded (${error && error.message}).\n`,
@@ -107,8 +113,7 @@ function readSessionStart(directory, sessionID) {
         cwd: directory,
         session_id: sessionID,
       }),
-      encoding: "utf8",
-      maxBuffer: MAX_OUTPUT_BYTES,
+      ...SPAWN_OPTIONS,
     });
   } catch (error) {
     report(`loader unavailable: ${error && error.message}`);
@@ -138,15 +143,13 @@ function readSessionStart(directory, sessionID) {
   return context;
 }
 
-// A coarse filter; the loader parses the shell command and decides.
-const MAY_GATE = /\b(?:gh|git)\b|AGENTS\.md/;
+// Match the loader's _FAST_SHELL_KEYWORDS after stripping shell quoting.
+// JSON encodes a backslash followed by a newline as three slashes and n.
+const MAY_GATE = /gh|git|AGENTS\.md|sh|eval|tool_call/;
 
-// The loader owns both gates. The plugin forwards candidate tool
-// calls to it and turns its exit status 2 into a thrown error, which blocks the
-// tool. A loader that cannot run blocks too, so the gate never fails open.
 function elonGate(directory, sessionID, tool, args) {
-  const text = JSON.stringify(args ?? {});
-  if (!MAY_GATE.test(text) && !/(delegate_task|t3_thread_launch)$/.test(tool)) {
+  const text = JSON.stringify(args ?? {}).replace(/\\{3}n|[\\'"]/g, "");
+  if (!MAY_GATE.test(text) && !/(delegate_task|t3_thread_launch|tool_call)$/.test(tool)) {
     return null;
   }
   let result;
@@ -159,8 +162,7 @@ function elonGate(directory, sessionID, tool, args) {
         tool_name: tool,
         tool_input: args ?? {},
       }),
-      encoding: "utf8",
-      maxBuffer: MAX_OUTPUT_BYTES,
+      ...SPAWN_OPTIONS,
     });
   } catch (error) {
     return `AgentsMD could not run its Elon check (${error && error.message}); fix the AgentsMD install before creating Issues or PRs.`;
@@ -168,8 +170,8 @@ function elonGate(directory, sessionID, tool, args) {
   if (result.error || result.status === null) {
     return `AgentsMD could not run its Elon check (${result.error ? result.error.message : "loader was killed"}); fix the AgentsMD install before creating Issues or PRs.`;
   }
-  if (result.status === 2) {
-    return (result.stderr || "AgentsMD blocked this call: add the Elon record.").trim();
+  if (result.status !== 0) {
+    return result.stderr.trim() || `AgentsMD blocked this call (loader status ${result.status}).`;
   }
   return null;
 }

@@ -19,9 +19,7 @@ SKILL = ROOT / "skills/operations"
 GROUP = "agentsmd"
 
 
-def global_group():
-    # Keep one native registration. A global hook can run from any directory.
-    group = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))[GROUP]
+def adapter_command(event):
     script = str(ROOT / "hooks/antigravity/adapter.py")
     if os.name == "nt":
         if "%" in script or "!" in script:
@@ -29,10 +27,15 @@ def global_group():
         quoted = f'"{script}"'
     else:
         quoted = shlex.quote(script)
+    return f"python3 {quoted} {event}"
+
+
+def global_group():
+    group = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))[GROUP]
     for event, handlers in group.items():
         for handler in handlers:
             for hook in handler.get("hooks", [handler]):
-                hook["command"] = f"python3 {quoted} {event}"
+                hook["command"] = adapter_command(event)
     return group
 
 
@@ -62,7 +65,7 @@ def read_config(path):
     return raw, doc
 
 
-def edited_config(original, group):
+def edited_config(original, group, *, replace=False):
     # The caller validated the complete object and ownership. Splice only our
     # member, keeping other hooks' exact strings, numbers, whitespace and order.
     text = original.decode("utf-8") if original else "{}\n"
@@ -74,10 +77,13 @@ def edited_config(original, group):
             index += 1
         return index
 
-    if group is not None:
+    if group is not None and not replace:
         member = json.dumps({GROUP: group}, ensure_ascii=False, indent=2)[1:-1].rstrip()
-        comma = "" if text[skip_space(opening)] == "}" else ","
-        return (text[:opening] + member + comma + text[opening:]).encode()
+        if text[skip_space(opening)] != "}":
+            member += ","
+        elif "\n" not in text[opening:skip_space(opening)]:
+            member += "\n"
+        return (text[:opening] + member + text[opening:]).encode()
 
     before = opening
     while True:
@@ -86,6 +92,11 @@ def edited_config(original, group):
         _, end = decoder.raw_decode(text, value)
         separator = skip_space(end)
         if key == GROUP:
+            if replace:
+                value_text = json.dumps(group, ensure_ascii=False, indent=2).replace("\n", "\n  ")
+                if text[end] == "}":
+                    value_text += "\n"
+                return (text[:value] + value_text + text[end:]).encode()
             if text[separator] == ",":
                 return (text[:before] + text[separator + 1:]).encode()
             # Last member: consume its preceding comma if it had a sibling.
@@ -94,8 +105,8 @@ def edited_config(original, group):
         before = separator + 1
 
 
-def write_config(path, original, group):
-    data = edited_config(original, group)
+def write_config(path, original, group, *, replace=False):
+    data = edited_config(original, group, replace=replace)
     fd, name = tempfile.mkstemp(dir=path.parent)
     tmp = Path(name)
     try:
@@ -142,7 +153,25 @@ def skill_status(link):
 def hook_status(doc, group):
     if GROUP not in doc:
         return "absent"
-    return "owned" if doc[GROUP] == group else "foreign"
+    installed = doc[GROUP]
+    if installed == group:
+        return "owned"
+    if not isinstance(installed, dict) or not installed:
+        return "foreign"
+    for event, handlers in installed.items():
+        if not event.isidentifier() or not isinstance(handlers, list) or not handlers:
+            return "foreign"
+        for handler in handlers:
+            if not isinstance(handler, dict) or ("hooks" in handler and "command" in handler):
+                return "foreign"
+            hooks = handler.get("hooks", [handler])
+            if not isinstance(hooks, list) or not hooks:
+                return "foreign"
+            for hook in hooks:
+                if (not isinstance(hook, dict) or "hooks" in hook
+                        or hook.get("command") != adapter_command(event)):
+                    return "foreign"
+    return "owned-outdated"
 
 
 def manage(action, directory):
@@ -157,19 +186,19 @@ def manage(action, directory):
     report = {"config": str(path), "hooks": hook, "skill": skill, "skillPath": str(link)}
     if action == "inspect":
         return report, 0 if hook == skill == "owned" else 2
+    if "foreign" in (hook, skill):
+        return {**report, "error": "existing entry differs; preserved"}, 2
     if action == "install":
-        if "foreign" in (hook, skill):
-            return {**report, "error": "existing entry differs; preserved"}, 2
         if not (SKILL / "SKILL.md").is_file() or not (ROOT / "hooks/antigravity/adapter.py").is_file():
             raise ValueError("incomplete AgentsMD release")
         # A partial install is safe to retry. Check both ownerships first.
         if skill == "absent":
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(SKILL, target_is_directory=True)
-        if hook == "absent":
-            write_config(path, raw, group)
+        if hook != "owned":
+            write_config(path, raw, group, replace=hook == "owned-outdated")
     else:
-        if hook == "owned":
+        if hook != "absent":
             write_config(path, raw, None)
         if skill == "owned" and skill_status(link) == "owned":
             link.unlink()

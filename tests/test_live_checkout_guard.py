@@ -53,8 +53,9 @@ class LiveCheckoutGuardTests(unittest.TestCase):
         self.git(path, "commit", "-qm", "initial")
         return path
 
-    def inspect(self) -> tuple[int, dict[str, object]]:
-        result = subprocess.run([str(GLOBAL), "inspect", "--target", str(self.target)],
+    def inspect(self, *, restore=False) -> tuple[int, dict[str, object]]:
+        result = subprocess.run([str(GLOBAL), "inspect", "--target", str(self.target),
+                                 *(["--restore-merged"] if restore else [])],
                                 env=self.env, text=True, capture_output=True)
         return result.returncode, json.loads(result.stdout)
 
@@ -109,7 +110,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
 
     def test_merged_clean_branch_restores_and_refreshes_hash(self) -> None:
         task = self.merged_branch()
-        code, report = self.inspect()
+        code, report = self.inspect(restore=True)
         self.assertEqual((code, report["status"]), (0, "source-checkout-restored"))
         self.assertTrue(report["healthy"])
         self.assertEqual(report["restored_from"], "feature")
@@ -145,9 +146,10 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                 else:
                     self.git(self.clone, "update-ref", "-d", "refs/heads/main" if state == "missing-main" else "refs/remotes/origin/main")
                 before = self.snapshot()
-                code, report = self.inspect()
+                code, report = self.inspect(restore=True)
                 self.assertEqual((code, report["status"]), (2, "source-checkout-off-release"))
                 self.assertEqual(report["checkout_head"], "feature")
+                self.assertEqual(report["checkout_dirty"], state in ("modified", "staged", "untracked"))
                 baseline_action = baseline_action or report["action"]
                 self.assertEqual(report["action"], baseline_action)
                 self.assertEqual(self.snapshot(), before)
@@ -160,7 +162,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
     def test_restore_git_errors_roll_back_checkout_and_refs(self) -> None:
         self.merged_branch()
         real_git = instructions._git
-        for command in ("tag", "status", "rev-parse", "merge-base", "switch", "merge", "ls-files", "symbolic-ref"):
+        for command in ("tag", "status", "rev-parse", "merge-base", "switch", "worktree", "update-ref", "ls-files", "symbolic-ref"):
             for after_effect in (False, True):
                 with self.subTest(command=command, after_effect=after_effect):
                     before = self.snapshot()
@@ -184,26 +186,44 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                         return result
 
                     with mock.patch.object(instructions, "_git", side_effect=git):
-                        report = instructions.guard_checkout(instructions.inspect_target(self.target))
+                        report = instructions.guard_checkout(instructions.inspect_target(self.target), restore_merged=True)
                     self.assertTrue(failed)
                     self.assertEqual(report["status"], "source-checkout-off-release")
                     self.assertEqual(self.snapshot(), before)
 
-    def test_hook_inspect_reports_restoration(self) -> None:
+    def test_inspect_leaves_merged_checkout_unchanged(self) -> None:
         self.merged_branch()
+        before = self.snapshot()
+        self.assertEqual(self.inspect()[0], 2)
         result = subprocess.run([str(DIRECTION), "inspect", "--host", "codex"],
                                 cwd=self.root, env=self.env, text=True, capture_output=True)
         report = json.loads(result.stdout)["instructions"]
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(report["status"], "source-checkout-restored")
-        self.assertEqual(report["restored_from"], "feature")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(report["status"], "source-checkout-off-release")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_maintenance_leaves_main_in_other_worktree_alone(self) -> None:
+        self.merged_branch()
+        self.git(self.clone, "worktree", "add", "-q", str(self.root / "other"), "main")
+        before = self.snapshot()
+        self.assertEqual(self.inspect(restore=True)[0], 2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_dirty_main_is_reported_without_touching_index_or_contents(self) -> None:
+        (self.clone / "global/AGENTS.md").write_text("# Local edit\n")
+        before = self.snapshot()
+        index = self.clone / ".git/index"
+        original = index.read_bytes()
+        self.assertTrue(self.inspect()[1]["checkout_dirty"])
+        self.assertEqual(index.read_bytes(), original)
+        self.assertEqual(self.snapshot(), before)
 
     def test_merge_ref_lock_failure_leaves_checkout_unchanged(self) -> None:
         self.merged_branch()
         before = self.snapshot()
         lock = self.clone / ".git/refs/heads/main.lock"
         lock.write_text("locked\n")
-        code, report = self.inspect()
+        code, report = self.inspect(restore=True)
         self.assertEqual((code, report["status"]), (2, "source-checkout-off-release"))
         self.assertEqual(self.snapshot(), before)
 
@@ -212,7 +232,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
         self.git(self.clone, "tag", "feature", "v1.0.0")
         before = self.snapshot()
         (self.clone / ".git/refs/heads/main.lock").write_text("locked\n")
-        code, report = self.inspect()
+        code, report = self.inspect(restore=True)
         self.assertEqual((code, report["status"]), (2, "source-checkout-off-release"))
         self.assertEqual(self.snapshot(), before)
 
@@ -220,17 +240,17 @@ class LiveCheckoutGuardTests(unittest.TestCase):
         self.merged_branch()
         for name in ("main", "feature"):
             self.git(self.clone, "tag", name, "v1.0.0")
-        code, report = self.inspect()
+        code, report = self.inspect(restore=True)
         self.assertEqual((code, report["status"]), (0, "source-checkout-restored"))
         self.assertEqual(report["restored_from"], "feature")
         self.assertEqual(self.git(self.clone, "symbolic-ref", "HEAD"), "refs/heads/main")
 
-    def test_restoring_at_session_start_requests_reread_on_every_host(self) -> None:
+    def test_session_hooks_leave_merged_checkout_unchanged_on_every_host(self) -> None:
         self.merged_branch()
         for host in instructions.HARNESSES:
             with self.subTest(host=host):
                 self.git(self.clone, "switch", "-q", "feature")
-                old_sha = instructions.digest(self.clone / "global/AGENTS.md")
+                before = self.snapshot()
                 env = dict(self.env, AGENTSMD_HOST=host,
                            CODEX_HOME=str(self.root / "codex"),
                            GEMINI_HOME=str(self.root / "gemini"),
@@ -248,10 +268,10 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if not target.exists():
                     target.symlink_to(self.clone / "global/AGENTS.md")
-                events = {"grok": ("PreToolUse", "PreToolUse"),
+                events = {"grok": ("PreToolUse",),
                           "opencode": ("SessionStart", "SessionStart")}.get(
                               host, ("SessionStart", "SubagentStart"))
-                for index, event in enumerate(events):
+                for event in events:
                     event_input = {"cwd": str(self.root), "session_id": host,
                                    "hook_event_name": event, "tool_name": "Bash",
                                    "tool_input": {"command": "ls"}}
@@ -260,9 +280,8 @@ class LiveCheckoutGuardTests(unittest.TestCase):
                         input=json.dumps(event_input), text=True, capture_output=True, check=True)
                     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
                     report = json.loads(context.splitlines()[1])["instructions"]
-                    self.assertEqual(report["status"], "source-checkout-restored" if index == 0 else "valid-stable-link")
-                    self.assertNotEqual(report["sha256"], old_sha)
-                    self.assertEqual(report["action"], instructions.CHANGED_ACTION)
+                    self.assertEqual(report["status"], "source-checkout-off-release")
+                    self.assertEqual(self.snapshot(), before)
 
     def test_detached_contained_non_release_is_unchanged(self) -> None:
         self.merged_branch()
@@ -278,7 +297,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
     def test_restore_when_main_already_matches_origin(self) -> None:
         self.merged_branch()
         self.git(self.clone, "update-ref", "refs/heads/main", "origin/main")
-        self.assertEqual(self.inspect()[1]["status"], "source-checkout-restored")
+        self.assertEqual(self.inspect(restore=True)[1]["status"], "source-checkout-restored")
         self.assertEqual(self.git(self.clone, "branch", "--show-current"), "main")
 
     def test_release_tag_with_contained_branch_is_not_restored(self) -> None:
@@ -345,7 +364,7 @@ class LiveCheckoutGuardTests(unittest.TestCase):
         self.merged_branch()
 
         def run_guard() -> dict[str, object]:
-            return instructions.guard_checkout(instructions.inspect_target(self.target))
+            return instructions.guard_checkout(instructions.inspect_target(self.target), restore_merged=True)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             reports = list(pool.map(lambda _: run_guard(), range(4)))

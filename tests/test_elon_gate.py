@@ -1411,7 +1411,34 @@ class ElonGateTests(unittest.TestCase):
         driver = self.cwd / "opencode-gate.mjs"
         driver.write_text(self.OPENCODE_GATE_DRIVER, encoding="utf-8")
         return subprocess.run([NODE, str(driver), str(module), str(self.cwd), command, api],
-                              capture_output=True, text=True, env=self.env, check=True).stdout
+                              capture_output=True, text=True, env=self.env, check=True, timeout=20).stdout
+
+    @unittest.skipIf(NODE is None, "node is not on PATH")
+    def test_opencode_gate_times_out_stuck_loader(self):
+        module = self.cwd / "clone/opencode" / PLUGIN.name
+        module.parent.mkdir(parents=True)
+        shutil.copy(PLUGIN, module)
+        loader = self.cwd / "clone/bin/project-direction"
+        loader.parent.mkdir()
+        loader.write_text("#!/bin/sh\ncat >/dev/null\nexec sleep 30\n")
+        loader.chmod(0o755)
+        self.assertIn("ETIMEDOUT", self.opencode_gate(module, "gh issue create", "v2"))
+
+    @unittest.skipIf(NODE is None, "node is not on PATH")
+    def test_opencode_gate_blocks_crashes_and_shell_candidates(self):
+        module = self.cwd / "clone/opencode" / PLUGIN.name
+        module.parent.mkdir(parents=True)
+        shutil.copy(PLUGIN, module)
+        loader = self.cwd / "clone/bin/project-direction"
+        loader.parent.mkdir()
+        loader.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
+        loader.chmod(0o755)
+        for api in ("v1", "v2"):
+            for command in ("gh issue create", "g''h", r"g\h", "g\\\nh", "sh -c ls",
+                            "bash -c ls", "eval ls", "tool_call"):
+                with self.subTest(api=api, command=command):
+                    self.assertTrue(self.opencode_gate(module, command, api).startswith("blocked:"))
+            self.assertEqual(self.opencode_gate(module, "ls", api), "allowed")
 
     @unittest.skipIf(NODE is None, "node is not on PATH")
     def test_opencode_plugin_fails_closed_without_loader(self) -> None:
