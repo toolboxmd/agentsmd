@@ -1865,7 +1865,6 @@ class TargetRules:
         if not rules.is_file():
             return None
         key = self.session + ":" + str(root)
-        head = run_git(root, "rev-parse", "--verify", "HEAD")
         try:
             content = rules.read_bytes()
             # Claude Code counts JavaScript string units. Bind the decision
@@ -1873,8 +1872,7 @@ class TargetRules:
             preview = self.claude_limit and len(
                 content.decode("utf-8", errors="replace").encode("utf-16-le")
             ) > 2 * CLAUDE_BASH_LIMIT
-            digest = hashlib.sha256(content).hexdigest()
-            value = (head.stdout.strip() if head else "") + ":" + digest
+            value = hashlib.sha256(content).hexdigest()
             if preview:
                 value += ":unrestricted-read"
                 if read_tool == "cat":
@@ -1887,8 +1885,11 @@ class TargetRules:
         except OSError as error:
             return f"AgentsMD blocked: cannot verify {rules}: {error}"
         import shlex
-        method = ("use the Read tool without offset, limit or range"
-                  if preview else f"run `cat {shlex.quote(str(rules))}` on its own")
+        method = (
+            "use the Read tool without offset, limit or range"
+            if preview else
+            f"use the Read/read_file tool without offset, limit or range, or run `cat {shlex.quote(str(rules))}` on its own"
+        )
         return f"AgentsMD blocked: Read {rules} in full ({method}), then run the same call again."
 
     def tool(self, tool: str, args: dict, directory: Path) -> str | None:
@@ -1907,8 +1908,9 @@ class TargetRules:
                 return self.check(github_repo(directory, project))
         path = None
         read_tool = "Read"
-        if tool.lower() in ("read", "read_file") and not args.keys() & {
-                "offset", "limit", "range", "start_line", "end_line", "pages"}:
+        if tool.lower() in ("read", "read_file") and not any(
+                args.get(k) is not None
+                for k in ("offset", "limit", "range", "start_line", "end_line", "pages")):
             path = args.get("file_path") or args.get("filePath") or args.get("path")
         elif tool in (*SHELL_TOOLS, ""):
             command = args.get("command")

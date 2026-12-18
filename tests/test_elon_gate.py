@@ -133,15 +133,25 @@ class ElonGateTests(unittest.TestCase):
                         "cat other/AGENTS.md | head", "cat other/AGENTS.md >/dev/null",
                         "false && cat other/AGENTS.md"):
             self.assertEqual(self.hook({"command": command}).returncode, 0)
-            self.assertEqual(self.hook(action).returncode, 2)
+            blocked = self.hook(action)
+            self.assertEqual(blocked.returncode, 2)
+            self.assertIn("Read/read_file", blocked.stderr)
+            self.assertIn(f"cat {root}/AGENTS.md", blocked.stderr)
         read = {"file_path": str(root / "AGENTS.md")}
         self.hook(dict(read, offset=1, limit=150), tool_name="Read")
         self.assertEqual(self.hook(action).returncode, 2)
-        self.hook(read, tool_name="Read")
+        self.hook(dict(read, offset=None, limit=None), tool_name="Read")
         self.assertEqual(self.hook(action).returncode, 0)
         self.assertEqual(self.hook(action, session_id="new").returncode, 2)
+        # Unrelated commits that move HEAD without modifying AGENTS.md keep the cached read valid.
         subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c",
                         "user.email=t@example.org", "commit", "--allow-empty", "-qm", "next"], check=True)
+        self.assertEqual(self.hook(action).returncode, 0)
+        # Modifying AGENTS.md in a commit invalidates the cached read.
+        (root / "AGENTS.md").write_text("updated rules\n")
+        subprocess.run(["git", "-C", str(root), "add", "AGENTS.md"], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c",
+                        "user.email=t@example.org", "commit", "-qm", "update rules"], check=True)
         self.assertEqual(self.hook(action).returncode, 2)
 
     def test_target_persistent_cd_and_dirty_rules(self):
