@@ -510,7 +510,8 @@ class VersionService:
                 f"{expected_tag} exists but is not an annotated tag",
             )
 
-        for version_tag in self.repo.list_version_tags(self.policy):
+        version_tags = self.repo.list_version_tags(self.policy)
+        for version_tag in version_tags:
             if version_tag.version > current:
                 raise VersionCtlError(
                     ExitCode.VERSION_CONFLICT,
@@ -524,11 +525,7 @@ class VersionService:
                     details={"tag": version_tag.name, "sha": version_tag.commit},
                 )
 
-        prior_tags = [
-            version_tag
-            for version_tag in self.repo.list_version_tags(self.policy)
-            if version_tag.version < current
-        ]
+        prior_tags = [version_tag for version_tag in version_tags if version_tag.version < current]
         if prior_tags and prior_tags[-1].version.transition_impact(current) is None:
             raise VersionCtlError(
                 ExitCode.VERSION_CONFLICT,
@@ -604,6 +601,7 @@ class VersionService:
         wip_intent = os.environ.get("VERSIONCTL_WIP") == "1"
         if phase == "pre-commit":
             if wip_intent:
+                self.repo.clear_verified_staged_tree()
                 return CommandOutcome(
                     {
                         "schema": 1,
@@ -614,8 +612,15 @@ class VersionService:
                         "deferred": "commit-msg",
                     }
                 )
-            return self.doctor(staged=True)
+            outcome = self.doctor(staged=True)
+            if outcome.exit_code == ExitCode.OK:
+                self.repo.record_verified_staged_tree()
+            else:
+                self.repo.clear_verified_staged_tree()
+            return outcome
 
+        if phase == "commit-msg" and wip_intent:
+            self.repo.clear_verified_staged_tree()
         if phase != "commit-msg" or message_file is None:
             raise VersionCtlError(
                 ExitCode.INVALID_ARGUMENT,
@@ -649,6 +654,18 @@ class VersionService:
                     "ok": True,
                     "phase": phase,
                     "wipIntent": True,
+                    "subject": first_line,
+                }
+            )
+        recorded = self.repo.take_verified_staged_tree()
+        if recorded is not None and recorded == self.repo.pre_commit_scope():
+            return CommandOutcome(
+                {
+                    "schema": 1,
+                    "command": "hook-check",
+                    "ok": True,
+                    "phase": phase,
+                    "reusedPreCommit": True,
                     "subject": first_line,
                 }
             )

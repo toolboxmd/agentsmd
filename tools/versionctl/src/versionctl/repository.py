@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import subprocess
 from dataclasses import dataclass
@@ -7,7 +9,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .errors import ExitCode, VersionCtlError
-from .policy import Policy
+from .policy import POLICY_FILE, Policy
 from .semver import SemVer
 
 
@@ -16,6 +18,15 @@ class VersionTag:
     name: str
     version: SemVer
     commit: str
+
+
+# Lightweight tags store the commit in %(objectname). Annotated tags store the
+# tag object there and the fully peeled target in %(*objectname).
+_VERSION_TAG_FORMAT = (
+    "%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)"
+)
+_PRE_COMMIT_TREE_MARK = "versionctl-pre-commit-tree"
+_TAG_FINGERPRINT_FORMAT = "%(refname)%00%(objectname)%00%(*objectname)"
 
 
 class GitRepository:
@@ -142,8 +153,17 @@ class GitRepository:
 
     def list_version_tags(self, policy: Policy) -> list[VersionTag]:
         prefix, suffix = policy.tag_parts()
+        listed = self.run(
+            ["for-each-ref", f"--format={_VERSION_TAG_FORMAT}", "refs/tags"]
+        )
         tags: list[VersionTag] = []
-        for name in self.run(["tag", "--list"]).stdout.splitlines():
+        for line in listed.stdout.splitlines():
+            if not line:
+                continue
+            fields = line.split("\0")
+            if len(fields) != 5:
+                continue
+            name, object_type, object_name, peeled_type, peeled_name = fields
             if not name.startswith(prefix) or (suffix and not name.endswith(suffix)):
                 continue
             end = len(name) - len(suffix) if suffix else len(name)
@@ -152,10 +172,54 @@ class GitRepository:
                 version = SemVer.parse(raw_version, label=f"tag {name}")
             except VersionCtlError:
                 continue
-            target = self.tag_target(name)
-            if target is not None:
-                tags.append(VersionTag(name=name, version=version, commit=target))
+            commit = _peeled_commit(object_type, object_name, peeled_type, peeled_name)
+            if commit is not None:
+                tags.append(VersionTag(name=name, version=version, commit=commit))
         return sorted(tags, key=lambda item: item.version)
+
+    def staged_tree(self) -> str:
+        return self.run(["write-tree"]).stdout.strip()
+
+    def pre_commit_scope(self) -> str:
+        """Facts doctor(staged=True) reads that can change while the index stays put."""
+        head = self.run(["rev-parse", "--verify", "HEAD"], check=False)
+        head_sha = head.stdout.strip() if head.returncode == 0 else ""
+        tags = self.run(
+            ["for-each-ref", f"--format={_TAG_FINGERPRINT_FORMAT}", "refs/tags"]
+        ).stdout
+        policy_path = self.root / POLICY_FILE
+        try:
+            policy_bytes = policy_path.read_bytes()
+        except OSError:
+            policy_bytes = b""
+        return json.dumps(
+            [
+                head_sha,
+                self.merge_head() or "",
+                self.staged_tree(),
+                hashlib.sha256(tags.encode()).hexdigest(),
+                hashlib.sha256(policy_bytes).hexdigest(),
+            ],
+            separators=(",", ":"),
+        )
+
+    def record_verified_staged_tree(self) -> None:
+        self._pre_commit_tree_mark().write_text(self.pre_commit_scope() + "\n", encoding="utf-8")
+
+    def clear_verified_staged_tree(self) -> None:
+        self._pre_commit_tree_mark().unlink(missing_ok=True)
+
+    def take_verified_staged_tree(self) -> str | None:
+        mark = self._pre_commit_tree_mark()
+        try:
+            recorded = mark.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        mark.unlink(missing_ok=True)
+        return recorded or None
+
+    def _pre_commit_tree_mark(self) -> Path:
+        return self.git_dir() / _PRE_COMMIT_TREE_MARK
 
     def tag_target(self, tag: str) -> str | None:
         result = self.run(["rev-parse", f"{tag}^{{commit}}"], check=False)
@@ -189,3 +253,16 @@ class GitRepository:
             "githubSha": os.environ.get("GITHUB_SHA"),
             "githubRef": os.environ.get("GITHUB_REF"),
         }
+
+
+def _peeled_commit(
+    object_type: str,
+    object_name: str,
+    peeled_type: str,
+    peeled_name: str,
+) -> str | None:
+    if peeled_name:
+        return peeled_name if peeled_type == "commit" else None
+    if object_type == "commit" and object_name:
+        return object_name
+    return None

@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.3] - 2026-12-18
+
+### Changed
+
+- Replace O(N) versionctl tag rev-parse loop and duplicate commit-hook doctor (#332)
+
 ## [17.14.2] - 2026-12-18
 
 ### Changed
