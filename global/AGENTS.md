@@ -152,7 +152,7 @@ the user wants solved.
   user-controlled repository where you hold Delivery Authority and the fix needs
   no user-owned decision, you MAY start a worker in its own workspace for the
   Issue, branch, PR and review, and report its name; otherwise state the
-  decision needed, preserving merge approval and Human Gates. During read-only
+  decision needed, preserving merge authority and Human Gates. During read-only
   work (audits, reviews, diagnoses, questions), report found problems to the
   user instead of mutating Issues or launching workers unless asked.
   File problems in repositories the user does not control,

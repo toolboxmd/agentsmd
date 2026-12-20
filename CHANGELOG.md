@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.6] - 2026-12-20
+
+### Changed
+
+- Align follow-up work and PR stacks with project merge authority
+
 ## [17.14.5] - 2026-12-18
 
 ### Changed
