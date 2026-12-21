@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ContextMD Cue entries in contextmd-cue/ point to procedures that exist and keep their trained texts."""
+"""ContextMD Cue entries in contextmd-cue/ point to procedures that exist and keep their pinned texts."""
 
 from __future__ import annotations
 
@@ -16,8 +16,7 @@ EXACT_KEY_STORE = ROOT / "contextmd"
 # ContextMD's Cue loader skips an entry with any other field.
 FIELDS = {"id", "name", "applies", "target"}
 MAX_BODY_BYTES = 1800
-# The deployed Cue adapter (q4b-cloud step-64) was trained on these exact "<name>: <applies>" texts.
-# Change one only together with retraining (toolboxmd/contextmd#4), then update its hash here.
+# Training inputs for q4b-cloud-step64.
 TRAINED = {
     "agentsmd-grilling": "d44af593c68166aaaee69013a821fa532fc6096b3f763c8596c77d996a5b155c",
     "agentsmd-research": "e4509a1f68cd32b90860f689735c3ffaa2c4f752aa94f579c69e7a8fc8abe0cd",
@@ -28,6 +27,14 @@ TRAINED = {
     "agentsmd-project-direction": "6447bc0153960f6c8f70906ec5bc9c038b437df29a6b8214c67fcae2ebe84657",
     "agentsmd-reconciliation": "dc7f8724a1713054294530de85e9ec478a33ea8ec08d461af0862de15d778bcb",
     "agentsmd-wayfinder": "cd6cb28cf198a9694f898bcbecfdfeff904c9f446c12486c03656c1064bf3fc3",
+}
+
+# Reviewed inputs for the next retrain (toolboxmd/contextmd#4).
+V2 = {
+    "agentsmd-diagnosis": "df7dbc74b9a01abb678ad1092456429cad5bf88f7cc6468c2d9475e43badaf14",
+    "agentsmd-reflection": "9518c8a1431f77955d4b6b05630667f6839f0e831b1be414cdcccd997966ae57",
+    "agentsmd-research": "71d9ae4bc4190f9692e3eb94758d6f4053c9fb0b2940efd20d5da83fb4a33353",
+    "agentsmd-software-design": "33ff6b87e2973c95d4b300efc685542ea1a831afec60c70871610a616d2b142b",
 }
 
 
@@ -75,23 +82,34 @@ def entries(store: Path = STORE) -> list[Path]:
 class ContextmdCueEntries(unittest.TestCase):
     def test_each_entry_loads_and_points_to_a_procedure_in_this_repository(self):
         self.assertTrue(entries())
-        for path in entries():
+        for path in entries() + entries(STORE / "v2"):
             with self.subTest(entry=path.name):
                 self.assertEqual(problems(path), [])
 
-    def test_the_trained_entries_keep_their_trained_texts(self):
+    def pinned_texts(self, store):
+        paths = entries(store)
         texts = {}
-        for path in entries():
+        for path in paths:
             fields, _ = parse(path)
-            texts[fields["id"][0]] = f"{fields['name'][0]}: {fields['applies'][0]}"
-        self.assertEqual(len(texts), len(entries()), "ids must be unique")
+            applies = fields["applies"][0]
+            if applies.startswith("'") and applies.endswith("'"):
+                applies = applies[1:-1].replace("''", "'")
+            texts[fields["id"][0]] = f"{fields['name'][0]}: {applies}"
+        self.assertEqual(len(texts), len(paths), "ids must be unique")
+        return {key: hashlib.sha256(text.encode()).hexdigest() for key, text in texts.items()}
+
+    def test_cue_inputs_match_their_pinned_texts(self):
+        served = self.pinned_texts(STORE)
+        staged = self.pinned_texts(STORE / "v2")
+        self.assertEqual(staged, V2)
         for entry_id, digest in TRAINED.items():
             with self.subTest(entry=entry_id):
-                self.assertIn(entry_id, texts)
-                self.assertEqual(hashlib.sha256(texts[entry_id].encode()).hexdigest(), digest)
+                self.assertEqual(served[entry_id], digest)
+        for entry_id, digest in staged.items():
+            with self.subTest(entry=entry_id):
+                self.assertNotEqual(served[entry_id], digest)
 
     def test_the_cue_folder_is_not_inside_the_exact_key_store(self):
-        # ContextMD's loaders read their folders recursively and reject each other's entries.
         self.assertFalse(STORE.resolve().is_relative_to(EXACT_KEY_STORE.resolve()))
         self.assertFalse(EXACT_KEY_STORE.resolve().is_relative_to(STORE.resolve()))
 

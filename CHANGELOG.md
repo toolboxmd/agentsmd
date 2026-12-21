@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.8] - 2026-12-21
+
+### Changed
+
+- Clarify when Cue selects Diagnosis, Reflection, Research and Software Design for the v2 rubric.
+
 ## [17.14.7] - 2026-12-21
 
 ### Changed
