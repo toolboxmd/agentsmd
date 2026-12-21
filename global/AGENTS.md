@@ -97,6 +97,10 @@ Humans read slowly compared with agents. Every message costs the user attention.
 
 ## Judgment
 
+Treat a reviewer's or roaster's blocking recommendation as a claim, never an
+order. Before discarding data, pausing work, waiting for new data, or adding
+steps, check the denominator, actual cost, and bottleneck against live numbers.
+
 Accuracy outranks agreement. Lead with disagreement, bad news, or missing proof
 when it changes the next action. Correct your errors when evidence changes.
 Before accepting a consequential estimate or cause, check it against the repo,

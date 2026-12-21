@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.7] - 2026-12-21
+
+### Changed
+
+- Verify blocking advice against live numbers and retain usable evaluation data after excluding inspected families.
+
 ## [17.14.6] - 2026-12-20
 
 ### Changed

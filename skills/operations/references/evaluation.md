@@ -15,6 +15,11 @@ Record model, effort, prompt/Skill revision, tools, artifacts, failures, and
 grading evidence. Separate repeated runs from independent tasks, and execution
 cost from quality. A tiny convenient sample cannot establish general superiority.
 
+When only part of a date range or dataset has been inspected, measure the
+untouched share at the source before declaring the whole pool unusable.
+Exclude inspected session or entity families, cap each project's share, and
+discard the whole pool only if too few independent cases remain for the evaluation.
+
 Inspect actual artifacts and execution evidence. Grade against observable
 criteria with consistent adjudication. Record inter-reviewer disagreement and
 investigate the underlying evidence instead of choosing a preferred voice.
