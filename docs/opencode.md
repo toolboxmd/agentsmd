@@ -30,7 +30,8 @@ model-invocable on every harness, with approval gates inside each Skill body.
 
 The global contract requires the full Project Direction triad before project
 work. OpenCode runs no Codex lifecycle hook, so the AgentsMD plugin below
-delivers the same loader payload in the system prompt instead. Without that
+delivers the same loader payload (as a stored synthetic message on OpenCode 2.x,
+or in the system prompt on OpenCode 1.x). Without that
 plugin, a fresh session must read those files and applicable project
 instructions explicitly and in full. The bounded adapter includes this obligation in its
 handoff prompt. It also requires current canonical instruction identity and
@@ -145,10 +146,13 @@ canonical clone or released artifact root, or its
 
 OpenCode loads that module and delivers the Project Direction block and
 operations pointer in the session's working directory. On OpenCode 2.x, the
-plugin saves them once per session (and once after compaction) as a stored
-synthetic message via `session.synthetic` from the `prompt` hook, leaving
-`input.system` and earlier prompt tokens unchanged across commits and server
-restarts. On OpenCode 1.x, the plugin appends them to `output.system` and reuses
+plugin saves them once per session (and once at the next prompt after
+compaction) as a stored synthetic message via `session.synthetic` from the
+`prompt` hook, leaving `input.system` and earlier prompt tokens unchanged across
+commits and server restarts. If auto-compaction continues mid-turn without a new
+user prompt, `session.hook("context")` attaches the post-compaction payload to
+the request messages until the next prompt stores it. On OpenCode 1.x, the
+plugin appends them to `output.system` and reuses
 the first successful payload for a session id byte for byte in that process,
 including after a commit. A different session id loads its own payload. No
 OpenCode consumer reads a refreshed `git.head.sha` from this text, so the plugin
@@ -264,8 +268,9 @@ exists, as defined by root `AGENTS.md`.
 
 OpenCode does not reproduce Codex app-native task coordination, memory,
 connectors, computer/browser UI tools or lifecycle hooks. The plugin covers
-system-prompt delivery only; it reproduces no `UserPromptSubmit` or subagent
-refresh semantics. The loader context it appends ends with the conversation
-reminder, so the reminder rides every request as part of that frozen payload. Harness-native tools and
+SessionStart delivery and the Elon pre-tool gate only; it reproduces no
+`UserPromptSubmit` or subagent refresh semantics. The loader context it delivers
+ends with the conversation reminder, so the reminder rides every request as part
+of that frozen payload. Harness-native tools and
 permissions remain OpenCode's responsibility; AgentsMD supplies the shared
 operating contract and the narrow CLI handoff.

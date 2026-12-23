@@ -85,6 +85,12 @@ if (api === "v2") {
         delivery: "steer",
       });
     }
+    request.messages = activeMessages.map((m) => ({
+      id: m.id,
+      role: "user",
+      content: [{ type: "text", text: m.text }],
+      ...(m.metadata ? { metadata: m.metadata } : {}),
+    }));
     if (registered["session.context"]) {
       await registered["session.context"](request);
     }
@@ -218,7 +224,6 @@ class OpenCodePluginTests(unittest.TestCase):
         expected_routing = self.routing_context()
         if api == "v2":
             self.assertEqual(report["system"], [])
-            self.assertNotIn("session.context", report["hooksRegistered"])
             self.assertEqual(len(report["synthetic"]), 1)
             stored = report["synthetic"][0]
             self.assertIs(stored["resume"], False)
@@ -548,6 +553,22 @@ echo '{"hookSpecificOutput":{"additionalContext":"recovered"}}'
             "      emitEvent({ type: 'session.compaction.ended', data: { sessionID: action.sessionID } });\n"
             "      await new Promise((resolve) => setTimeout(resolve, 10));\n"
             "    }\n"
+            "  } else if (action.kind === 'model_call') {\n"
+            "    if (action.appendMessage) ses.active.push(action.appendMessage);\n"
+            "    const request = {\n"
+            "      sessionID: action.sessionID,\n"
+            "      system: [{ type: 'text', text: 'host' }],\n"
+            "      messages: ses.active.map((m) => ({\n"
+            "        id: m.id,\n"
+            "        role: m.role || 'user',\n"
+            "        content: [{ type: 'text', text: m.text }],\n"
+            "        ...(m.metadata ? { metadata: m.metadata } : {}),\n"
+            "      })),\n"
+            "    };\n"
+            "    if (registered['session.context']) {\n"
+            "      await registered['session.context'](request);\n"
+            "    }\n"
+            "    requests.push(request);\n"
             "  }\n"
             "}\n"
             "if (typeof cleanup === 'function') await cleanup();\n"
@@ -659,6 +680,57 @@ echo '{"hookSpecificOutput":{"additionalContext":"recovered"}}'
         )
         # No duplicate on the turn after post-compaction delivery.
         self.assertEqual(len(req_later["messages"]), len(req_after["messages"]) + 1)
+
+    def test_v2_auto_compaction_mid_turn_reaches_immediate_model_call(self) -> None:
+        store = self.base / "opencode2-autocompact.json"
+        before = self.git("rev-parse", "HEAD")
+
+        # Turn 1 stores initial synthetic message, then mid-turn auto-compaction
+        # continues straight into model calls without firing session.hook("prompt").
+        run1 = self.run_v2_server(
+            store,
+            [
+                {"kind": "prompt", "sessionID": "ses_ac", "messageID": "msg_ac1", "text": "start"},
+            ],
+        )
+        self.assertEqual(run1["store"]["syntheticCalls"], 1)
+
+        note = self.repository / "auto-compact.txt"
+        note.write_text("mid-turn\n", encoding="utf-8")
+        self.git("add", note.name)
+        self.git("commit", "--quiet", "-m", "Commit before auto-compaction")
+        after = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(before, after)
+
+        run2 = self.run_v2_server(
+            store,
+            [
+                {"kind": "compact", "sessionID": "ses_ac"},
+                {"kind": "model_call", "sessionID": "ses_ac"},
+                {
+                    "kind": "model_call",
+                    "sessionID": "ses_ac",
+                    "appendMessage": {"id": "msg_asst", "role": "assistant", "text": "tool result"},
+                },
+                {"kind": "prompt", "sessionID": "ses_ac", "messageID": "msg_ac2", "text": "next user turn"},
+            ],
+        )
+        req_step1, req_step2, req_next_prompt = run2["requests"]
+        # Immediate post-auto-compaction model call receives Project Direction + routing
+        # without mutating system or calling session.synthetic during the model call.
+        self.assertEqual(req_step1["system"], [{"type": "text", "text": "host"}])
+        step1_texts = [p["text"] for m in req_step1["messages"] for p in m["content"]]
+        pd_step1 = [t for t in step1_texts if "AGENTSMD_PROJECT_DIRECTION_V1" in t]
+        self.assertEqual(len(pd_step1), 1)
+        self.assertIn("operations/SKILL.md", pd_step1[0])
+        self.assertEqual(json.loads(pd_step1[0].splitlines()[1])["git"]["head"], after)
+        # Second model call in the same post-compaction turn keeps the exact same bytes.
+        self.assertEqual(req_step2["messages"][0], req_step1["messages"][0])
+        # Next user prompt stores the synthetic message once and stops ephemeral fallback.
+        self.assertEqual(run2["store"]["syntheticCalls"], 2)
+        next_texts = [p["text"] for m in req_next_prompt["messages"] for p in m["content"]]
+        pd_next = [t for t in next_texts if "AGENTSMD_PROJECT_DIRECTION_V1" in t]
+        self.assertEqual(len(pd_next), 1)
 
     def test_v2_queued_prompts_before_promotion_store_once(self) -> None:
         store = self.base / "opencode2-queued.json"

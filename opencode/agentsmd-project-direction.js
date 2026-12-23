@@ -211,6 +211,15 @@ function isOwnedSessionStart(message) {
   );
 }
 
+function pushText(message, text) {
+  if (typeof message.content === "string") {
+    message.content = [{ type: "text", text: message.content }];
+  } else if (!Array.isArray(message.content)) {
+    message.content = [];
+  }
+  message.content.push({ type: "text", text });
+}
+
 // OpenCode 1.x: hooks returned from `server`.
 async function server(context) {
   const directory =
@@ -257,6 +266,7 @@ async function setup(context) {
   const location = context.location;
   const directory = (location && location.directory) || process.cwd();
   const admittedInEpoch = new Set();
+  const ephemeralContext = new Map();
   const inFlight = new Map();
 
   let events = null;
@@ -267,6 +277,7 @@ async function setup(context) {
         const id = next.value && next.value.data && next.value.data.sessionID;
         if (id) {
           admittedInEpoch.delete(id);
+          ephemeralContext.delete(id);
         }
       }
     })().catch(() => undefined);
@@ -291,6 +302,7 @@ async function setup(context) {
     const current = previous.catch(() => undefined).then(async () => {
       try {
         if (await hasActiveSessionStart(rawSessionID)) {
+          ephemeralContext.delete(rawSessionID);
           if (events) {
             admittedInEpoch.add(rawSessionID);
           }
@@ -299,18 +311,23 @@ async function setup(context) {
         if (admittedInEpoch.has(rawSessionID)) {
           return;
         }
-        const entries = sessionEntries(directory, rawSessionID, false);
-        if (entries.length === 0) {
-          return;
+        let text = ephemeralContext.get(rawSessionID);
+        if (!text) {
+          const entries = sessionEntries(directory, rawSessionID, false);
+          if (entries.length === 0) {
+            return;
+          }
+          text = entries.join("\n\n");
         }
         const delivery = input && input.delivery === "queue" ? "queue" : "steer";
         await session.synthetic({
           sessionID: rawSessionID,
-          text: entries.join("\n\n"),
+          text,
           metadata: { agentsmd: { kind: "session-start" } },
           delivery,
           resume: false,
         });
+        ephemeralContext.delete(rawSessionID);
         if (events) {
           admittedInEpoch.add(rawSessionID);
         }
@@ -325,6 +342,39 @@ async function setup(context) {
       if (inFlight.get(rawSessionID) === current) {
         inFlight.delete(rawSessionID);
       }
+    }
+  });
+
+  // Fallback for mid-turn auto-compaction: OpenCode 2.x continues straight into
+  // the next model call without firing `session.hook("prompt")`, and saving a
+  // synthetic message during a model call would wake the session for an extra
+  // call. When the stored SessionStart message is present (every normal turn
+  // and resume), this hook is a no-op and never touches `input.system`.
+  await session.hook("context", (input) => {
+    if (!input || !Array.isArray(input.messages)) {
+      return;
+    }
+    if (input.messages.some(isOwnedSessionStart)) {
+      return;
+    }
+    const rawSessionID = typeof input.sessionID === "string" ? input.sessionID.trim() : "";
+    if (!rawSessionID) {
+      return;
+    }
+    let text = ephemeralContext.get(rawSessionID);
+    if (!text) {
+      const entries = sessionEntries(directory, rawSessionID, false);
+      if (entries.length === 0) {
+        return;
+      }
+      text = entries.join("\n\n");
+      ephemeralContext.set(rawSessionID, text);
+    }
+    const lastUser = [...input.messages].reverse().find((m) => m && m.role === "user");
+    if (lastUser) {
+      pushText(lastUser, text);
+    } else {
+      input.messages.push({ role: "user", content: [{ type: "text", text }] });
     }
   });
 
