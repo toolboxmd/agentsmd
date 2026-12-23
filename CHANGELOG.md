@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.8] - 2026-12-23
+
+### Changed
+
+- Deliver OpenCode 2.x SessionStart context once as a stored synthetic message instead of injecting into the system prompt (#345)
+
 ## [17.14.7] - 2026-12-21
 
 ### Changed

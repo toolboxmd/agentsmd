@@ -1,15 +1,22 @@
 /**
- * Deliver AgentsMD Project Direction to OpenCode through the system prompt.
+ * Deliver AgentsMD Project Direction to OpenCode.
  *
  * The plugin transports the canonical loader's payload without adding policy.
  * It runs `bin/project-direction hook --host opencode` beside this file with a
- * synthetic SessionStart input and appends the emitted context to the system
- * prompt. The first successful payload for a session id is reused byte for
- * byte on later model calls in this process, so a commit cannot change the
- * system text. Any failure leaves the system prompt unchanged and logs one
- * line, and a later call may still deliver the first success.
- * It appends the operations pointer from the same response, falling back to
- * `bin/operations-routing` for older or unavailable loaders.
+ * synthetic SessionStart input, plus the operations pointer from the same
+ * response (falling back to `bin/operations-routing` for older or unavailable
+ * loaders).
+ *
+ * OpenCode 2.x (`setup`): stores the payload once per session (and once after
+ * compaction) as a synthetic message via `session.synthetic` from the `prompt`
+ * hook, so it lands before the user's message and never mutates `input.system`
+ * or earlier prompt tokens across commits or server restarts.
+ *
+ * OpenCode 1.x (`server`): appends the payload to `output.system` and reuses
+ * the first successful payload for a session id byte for byte in this process.
+ *
+ * Any failure leaves the prompt unchanged and logs one line, and a later call
+ * may still deliver the first success.
  *
  * One default export serves both plugin APIs. OpenCode 1.x loads `{id, server}`
  * and calls `server`; OpenCode 2.x loads `{id, setup}`, calls `setup` and
@@ -179,9 +186,11 @@ function elonGate(directory, sessionID, tool, args) {
   return null;
 }
 
-function systemEntries(directory, sessionID) {
+function sessionEntries(directory, sessionID, useCache = true) {
   const entries = [];
-  const loaded = loadContext(directory, sessionID);
+  const loaded = useCache
+    ? loadContext(directory, sessionID)
+    : readSessionStart(directory, sessionID);
   if (loaded) {
     entries.push(loaded);
   }
@@ -190,6 +199,25 @@ function systemEntries(directory, sessionID) {
     entries.push(table);
   }
   return entries;
+}
+
+function isOwnedSessionStart(message) {
+  return Boolean(
+    message &&
+    (message.type === "synthetic" || message.role === "user") &&
+    message.metadata &&
+    message.metadata.agentsmd &&
+    message.metadata.agentsmd.kind === "session-start",
+  );
+}
+
+function pushText(message, text) {
+  if (typeof message.content === "string") {
+    message.content = [{ type: "text", text: message.content }];
+  } else if (!Array.isArray(message.content)) {
+    message.content = [];
+  }
+  message.content.push({ type: "text", text });
 }
 
 // OpenCode 1.x: hooks returned from `server`.
@@ -202,7 +230,7 @@ async function server(context) {
         return;
       }
       output.system.push(
-        ...systemEntries(directory, sessionKey(input && input.sessionID, directory)),
+        ...sessionEntries(directory, sessionKey(input && input.sessionID, directory), true),
       );
     },
     "tool.execute.before": async (input, output) => {
@@ -219,10 +247,13 @@ async function server(context) {
   };
 }
 
-// OpenCode 2.x: hooks registered from `setup`. The `context` hook edits each
-// primary model request; a throw in `execute.before` fails the tool call
-// before it runs. OpenCode 1.x also calls `setup`, with a context that has no
-// session or tool hooks; `server` already covers 1.x, so setup does nothing.
+// OpenCode 2.x: hooks registered from `setup`. SessionStart context is saved
+// once per compaction epoch as a stored synthetic message from the `prompt`
+// hook (saving during a model call would wake the session for another call),
+// leaving `input.system` and earlier prompt tokens unchanged across commits
+// and server restarts. A throw in `execute.before` fails the tool call before
+// it runs. OpenCode 1.x also calls `setup`, with a context that has no session
+// or tool hooks; `server` already covers 1.x, so setup does nothing.
 async function setup(context) {
   const session = context && context.session;
   const tool = context && context.tool;
@@ -234,14 +265,119 @@ async function setup(context) {
   }
   const location = context.location;
   const directory = (location && location.directory) || process.cwd();
-  await session.hook("context", (input) => {
-    if (!input || !Array.isArray(input.system)) {
+  const admittedInEpoch = new Set();
+  const ephemeralContext = new Map();
+  const inFlight = new Map();
+
+  let events = null;
+  if (context.event && typeof context.event.subscribe === "function") {
+    events = context.event.subscribe({ types: ["session.compaction.ended"] })[Symbol.asyncIterator]();
+    void (async () => {
+      for (let next = await events.next(); !next.done; next = await events.next()) {
+        const id = next.value && next.value.data && next.value.data.sessionID;
+        if (id) {
+          admittedInEpoch.delete(id);
+          ephemeralContext.delete(id);
+        }
+      }
+    })().catch(() => undefined);
+  }
+
+  async function hasActiveSessionStart(sessionID) {
+    if (typeof session.context !== "function") {
+      return false;
+    }
+    const messages = await session.context({ sessionID });
+    return Array.isArray(messages) && messages.some(isOwnedSessionStart);
+  }
+
+  await session.hook("prompt", async (input) => {
+    const rawSessionID = input && typeof input.sessionID === "string"
+      ? input.sessionID.trim()
+      : "";
+    if (!rawSessionID || typeof session.synthetic !== "function") {
       return;
     }
-    for (const text of systemEntries(directory, sessionKey(input.sessionID, directory))) {
-      input.system.push({ type: "text", text });
+    const previous = inFlight.get(rawSessionID) || Promise.resolve();
+    const current = previous.catch(() => undefined).then(async () => {
+      try {
+        if (await hasActiveSessionStart(rawSessionID)) {
+          ephemeralContext.delete(rawSessionID);
+          if (events) {
+            admittedInEpoch.add(rawSessionID);
+          }
+          return;
+        }
+        if (admittedInEpoch.has(rawSessionID)) {
+          return;
+        }
+        let text = ephemeralContext.get(rawSessionID);
+        if (!text) {
+          const entries = sessionEntries(directory, rawSessionID, false);
+          if (entries.length === 0) {
+            return;
+          }
+          text = entries.join("\n\n");
+        }
+        const delivery = input && input.delivery === "queue" ? "queue" : "steer";
+        await session.synthetic({
+          sessionID: rawSessionID,
+          text,
+          metadata: { agentsmd: { kind: "session-start" } },
+          delivery,
+          resume: false,
+        });
+        ephemeralContext.delete(rawSessionID);
+        if (events) {
+          admittedInEpoch.add(rawSessionID);
+        }
+      } catch (error) {
+        report(`synthetic delivery failed: ${error && error.message}`);
+      }
+    });
+    inFlight.set(rawSessionID, current);
+    try {
+      await current;
+    } finally {
+      if (inFlight.get(rawSessionID) === current) {
+        inFlight.delete(rawSessionID);
+      }
     }
   });
+
+  // Fallback for mid-turn auto-compaction: OpenCode 2.x continues straight into
+  // the next model call without firing `session.hook("prompt")`, and saving a
+  // synthetic message during a model call would wake the session for an extra
+  // call. When the stored SessionStart message is present (every normal turn
+  // and resume), this hook is a no-op and never touches `input.system`.
+  await session.hook("context", (input) => {
+    if (!input || !Array.isArray(input.messages)) {
+      return;
+    }
+    if (input.messages.some(isOwnedSessionStart)) {
+      return;
+    }
+    const rawSessionID = typeof input.sessionID === "string" ? input.sessionID.trim() : "";
+    if (!rawSessionID) {
+      return;
+    }
+    let text = ephemeralContext.get(rawSessionID);
+    if (!text) {
+      const entries = sessionEntries(directory, rawSessionID, false);
+      if (entries.length === 0) {
+        return;
+      }
+      text = entries.join("\n\n");
+      ephemeralContext.set(rawSessionID, text);
+    }
+    const lastUser = [...input.messages].reverse().find((m) => m && m.role === "user");
+    if (lastUser) {
+      pushText(lastUser, text);
+    } else {
+      input.messages.push({ role: "user", content: [{ type: "text", text }] });
+    }
+  });
+
   await tool.hook("execute.before", (input) => {
     const blocked = elonGate(
       directory,
@@ -253,6 +389,12 @@ async function setup(context) {
       throw new Error(blocked);
     }
   });
+
+  if (events) {
+    return async () => {
+      await (events.return && events.return());
+    };
+  }
 }
 
 export default {
