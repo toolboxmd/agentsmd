@@ -143,21 +143,23 @@ canonical clone or released artifact root, or its
 "$AGENTSMD_DIR/bin/agentsmd-opencode" plugin uninstall --source "$AGENTSMD_DIR"
 ```
 
-OpenCode loads that module and the plugin appends the Project Direction block to
-the model's system prompt on every request in the session's working directory.
-The first successful payload for a session id is reused byte for byte on later
-model calls in that process, including after a commit. A different session id
-loads its own payload. No OpenCode consumer reads a refreshed `git.head.sha`
-from this text, and appending a second copy would rewrite the system prompt, so
-the plugin does not deliver refreshed Git facts again. Agents inspect Git
-themselves before they mutate. The plugin runs `bin/project-direction hook
---host opencode` beside the link's canonical target with a synthetic
-`SessionStart` input on that first delivery, so OpenCode receives the payload
-the Codex hook emits at session start, including the `not_in_repository` and
-`uninitialized` verdicts. Any loader failure leaves the system prompt unchanged
-and logs one `agentsmd-project-direction:` line to stderr. A later call can
-still deliver the first success. Start a fresh OpenCode session after install;
-a running session keeps its loaded plugins.
+OpenCode loads that module and delivers the Project Direction block and
+operations pointer in the session's working directory. On OpenCode 2.x, the
+plugin saves them once per session (and once after compaction) as a stored
+synthetic message via `session.synthetic` from the `prompt` hook, leaving
+`input.system` and earlier prompt tokens unchanged across commits and server
+restarts. On OpenCode 1.x, the plugin appends them to `output.system` and reuses
+the first successful payload for a session id byte for byte in that process,
+including after a commit. A different session id loads its own payload. No
+OpenCode consumer reads a refreshed `git.head.sha` from this text, so the plugin
+does not rewrite earlier prompt tokens; agents inspect Git themselves before
+they mutate. The plugin runs `bin/project-direction hook --host opencode` beside
+the link's canonical target with a synthetic `SessionStart` input on delivery,
+so OpenCode receives the payload the Codex hook emits at session start,
+including the `not_in_repository` and `uninitialized` verdicts. Any loader
+failure leaves the prompt unchanged and logs one `agentsmd-project-direction:`
+line to stderr. A later call can still deliver the first success. Start a fresh
+OpenCode session after install; a running session keeps its loaded plugins.
 
 One module serves both OpenCode plugin APIs. Its default export is
 `{id, server, setup}`: OpenCode 1.x calls `server`, and OpenCode 2.x calls
@@ -168,7 +170,7 @@ that has no session or tool hooks; `setup` then registers nothing.
 | --- | --- | --- |
 | Load the module | default `{id, server}`, `server(context)` returns hooks | default `{id, setup}`, `setup(context)` registers hooks |
 | Working directory | `context.directory`, else `context.worktree` | `context.location.directory` |
-| Append to the system prompt | `experimental.chat.system.transform`: push strings onto `output.system` | `context.session.hook("context", …)`: push `{type: "text", text}` onto `input.system` |
+| Deliver SessionStart context | `experimental.chat.system.transform`: push strings onto `output.system` | `context.session.hook("prompt", …)`: store one synthetic message via `session.synthetic` per compaction epoch |
 | Elon gate before a tool runs | `tool.execute.before`: read `input.tool` and `output.args`; throw to block | `context.tool.hook("execute.before", …)`: read `input.tool` and `input.input`; throw to block |
 
 In 2.x a throw from `execute.before` fails the call with that message before the
@@ -242,12 +244,14 @@ directories, explicit CLI arguments, stale-head refusal, malformed events,
 errors and timeout. It uses a
 fake CLI and spends no model quota. `python3 -m unittest tests.test_opencode_plugin -v`
 runs the plugin module under Node through both the 1.x `server` and the 2.x
-`setup` hooks against a fixture repository and asserts that
-the appended system entry equals the loader payload byte for byte, that two
-model calls in one session stay byte-identical when a commit lands between
-them while another session id still receives the new `HEAD`, that an
-installed link resolves the canonical loader, and that an unreachable or failing
-loader leaves the system prompt unchanged. It skips when `node` is absent. The full repository and versionctl suites
+`setup` hooks against a fixture repository and asserts that 1.x appends the
+loader payload to `output.system` and keeps two calls in one session
+byte-identical across a commit, that 2.x stores the payload once as a synthetic
+message from `session.hook("prompt")` without touching `input.system`, keeps
+every byte before the newest user message unchanged across a commit and server
+restart with no duplicate on resume, delivers fresh context after compaction,
+and that an installed link resolves the canonical loader while an unreachable or
+failing loader leaves the prompt unchanged. It skips when `node` is absent. The full repository and versionctl suites
 remain the deterministic release gates.
 
 Issue #78 separately requires one requested fresh-session fixture using the
