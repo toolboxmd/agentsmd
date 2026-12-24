@@ -54,6 +54,11 @@ an agent that did not author it, delegated under core execution routing. The exc
 user-approved prose replacement, matching expected-text assertions, and required version
 bookkeeping; self-review and relevant checks still apply.
 
+Before dispatching independent review, the author runs the repository's local
+verification gate on the exact commit SHA: types, lint, affected tests, and fork
+or version checks when the repository declares them. Record the passing output
+with that SHA on the PR. Never send an untested or failing commit to independent review.
+
 Paste this blocking bar verbatim into every reviewer brief (do not rely on a
 link to `code-review`, because reviewers may not load it):
 
@@ -72,10 +77,14 @@ when the diff has grown far past what the Issue needs.
 ```
 
 Only `blocking` findings fail the round. File `note` findings as follow-up
-Issues or drop them; do not fix them in the same PR by default. After three
-consecutive review rounds produce `blocking` findings in the same area, stop
-patching in place: split that part into its own Issue or redesign it, and
-report to the user.
+Issues or drop them; do not fix them in the same PR by default.
+
+A round 2 or later review inspects the commit delta since the previously
+reviewed SHA. It verifies each prior `blocking` finding and its directly
+affected callers, and does not re-audit untouched code from scratch unless the
+fix changed a shared contract. After two consecutive review rounds produce
+`blocking` findings on the same PR, stop patching in place and return to the
+planner to split, respecify, redesign, or escalate to the user.
 
 For authorized delivery reviews on GitHub, record the verdict as commit status
 `review/independent` on the exact reviewed SHA through the repository's

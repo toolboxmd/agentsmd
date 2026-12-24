@@ -65,9 +65,13 @@ the system's real users, deployment, and data sources can produce; everything
 else is a `note` that never fails the round; report when the diff
 has grown far past what the Issue needs), so reviewers that never load
 `code-review` still apply it. File or drop `note` findings instead of fixing
-them in the same PR by default. After three consecutive review rounds produce
-`blocking` findings in the same area, stop patching in place, split that part
-into its own Issue or redesign it, and report to the user. Before parallel
+them in the same PR by default. Dispatch review only after the author passes
+the local verification gate on the exact SHA; a round 2 or later brief names the
+previously reviewed SHA and the prior `blocking` findings, and limits review to
+the delta ([Independent review](verification.md#independent-review) owns both
+rules). After two consecutive review rounds produce `blocking` findings on the
+same PR, stop patching in place and return to the planner to split, respecify,
+redesign, or escalate to the user. Before parallel
 work, read [bounded delegation](bounded-delegation.md) in full for alternative-versus-
 coverage aggregation, capacity, pilots, and failure recovery. For an authorized
 external intake or automation adapter, also read [external handoffs](external-handoffs.md) in full.
@@ -77,7 +81,11 @@ deferred and MCP-supplied tools. Submit that packet through the routing tool for
 work it accepts. When the harness has no routing tool, or the routing tool cannot
 honor a model or effort the user named, report that, then use a harness child
 mechanism that honors them and shows the child to the user, else a nested child
-with the packet and no prior transcript; do not fork the parent transcript. Direct work needs no worker. A separate harness task is
+with the packet and no prior transcript; do not fork the parent transcript.
+For a self-contained `judge` that scores supplied outputs against a rubric, or a
+closed-question read-only lookup that needs no repository workflow rules, prefer
+`bare` when `orchestrator_capabilities` reports `bare.supported: true`. Workers
+and reviewers keep full rules and authority. Direct work needs no worker. A separate harness task is
 only for work that must outlive the parent or continue after it stops, or when
 the harness offers no visible child. Close finished, errored, or idle children so each leaves the
 working state. Never delete shared temporary directories by wildcard. Keep writers few, exclusive, and bounded; no unbounded children.
@@ -98,6 +106,11 @@ negative-result gate. Start the next unblocked substantive
 Issue with its own packet. Resume the same Issue when context remains useful; recover current state
 from Git, GitHub, instructions, and handoff. Never recreate completed work or
 request completed approvals again.
+
+Run one bounded coordinator thread per outcome. Keep durable state in the
+owning Issue or PR, and start a fresh thread for the next outcome instead of
+running one coordinator across several Issues, projects, or days; the handoff
+carries what the new thread needs.
 
 Tasks, threads, and worktrees are harness-neutral adapter choices. Do not create a
 persistent orchestration service without later evidence and authority.

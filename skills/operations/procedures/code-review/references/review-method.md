@@ -66,9 +66,12 @@ round, or accept a finding because several reviewers copied the same premise.
 Carry previously found failure modes into the next review brief so fixes are
 checked for regressions.
 
-After three consecutive review rounds produce `blocking` findings in the same
-area, stop patching in place: split that part into its own Issue or redesign
-it, and report to the user.
+In a round 2 or later review, inspect the commit delta since the previously
+reviewed SHA. Verify each prior `blocking` finding and its directly affected
+callers; do not re-audit untouched code from scratch unless the fix changed a
+shared contract. After two consecutive review rounds produce `blocking`
+findings on the same PR, stop patching in place and return to the planner to
+split, respecify, redesign, or escalate to the user.
 
 Before accepting any `blocking` finding, verify that a concrete input or event
 the system's real use can produce reaches the failure at the reviewed boundary
