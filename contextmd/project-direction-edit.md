@@ -1,6 +1,6 @@
 ---
 id: agentsmd-project-direction-edit
-path: [VISION.md, MISSION.md, OBJECTIVE.md]
+write-path: [VISION.md, MISSION.md, OBJECTIVE.md]
 must-know-before: true
 target: ../skills/operations/procedures/project-direction/index.md
 ---

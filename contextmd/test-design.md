@@ -1,6 +1,6 @@
 ---
 id: agentsmd-test-design
-path: ['tests/**', '**/test_*.py', '**/*.test.*', '**/*.spec.*']
+write-path: ['tests/**', '**/test_*.py', '**/*.test.*', '**/*.spec.*']
 must-know-before: true
 target: ../skills/operations/references/test-design.md
 ---
