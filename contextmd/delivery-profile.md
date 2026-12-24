@@ -1,6 +1,6 @@
 ---
 id: agentsmd-delivery-profile
-path: .toolboxmd/delivery.json
+write-path: .toolboxmd/delivery.json
 must-know-before: true
 target: ../skills/operations/procedures/delivery-profile/index.md
 ---

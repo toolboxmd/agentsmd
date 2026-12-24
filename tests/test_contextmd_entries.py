@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "contextmd"
 # ContextMD's loaders skip an entry with any other field, so its gate would vanish.
-FIELDS = {"id", "command", "path", "error", "must-know-before", "target"}
+FIELDS = {"id", "command", "path", "write-path", "error", "must-know-before", "target"}
 # ContextMD rejects larger entries; its deny must fit a harness preview.
 MAX_ENTRY_BYTES = 1800
 
@@ -32,13 +32,16 @@ def problems(path: Path, skills: Path = ROOT / "skills") -> list[str]:
         found.append("not must-know-before")
     commands = fields.get("command", [])
     paths = fields.get("path", [])
+    write_paths = fields.get("write-path", [])
     errors = fields.get("error", [])
-    if not (commands or paths or errors):
+    if not (commands or paths or write_paths or errors):
         found.append("missing exact key")
     if commands and not all(c.split() for c in commands):
         found.append("empty command")
     if paths and not all(p.strip() for p in paths):
         found.append("empty path")
+    if write_paths and not all(p.strip() for p in write_paths):
+        found.append("empty write-path")
     if errors and not all(e.strip() for e in errors):
         found.append("empty error")
     targets = fields.get("target", [])
@@ -90,6 +93,10 @@ class ContextmdEntries(unittest.TestCase):
                                   ["empty command"]),
                 "empty-path": (good.replace("command: git commit", "path:"),
                                ["empty path"]),
+                "good-write-path": (good.replace("command: git commit",
+                                                 "write-path: **/AGENTS.md"), []),
+                "empty-write-path": (good.replace("command: git commit", "write-path:"),
+                                     ["empty write-path"]),
                 "missing-key": (good.replace("command: git commit\n", ""),
                                 ["missing exact key"]),
                 "unknown-field": (good + "\nunknown: value", ["unknown field 'unknown'"]),

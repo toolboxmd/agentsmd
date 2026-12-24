@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.14.9] - 2026-12-24
+
+### Changed
+
+- Switch the 8 edit-only ContextMD rules from path to write-path (#348)
+
 ## [17.14.8] - 2026-12-23
 
 ### Changed

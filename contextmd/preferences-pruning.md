@@ -1,6 +1,6 @@
 ---
 id: agentsmd-preferences-pruning
-path: [PREFERENCES.md, '**/PREFERENCES.md']
+write-path: [PREFERENCES.md, '**/PREFERENCES.md']
 must-know-before: true
 target: ../skills/operations/procedures/reflection/references/preferences-pruning.md
 ---
