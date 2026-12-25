@@ -533,13 +533,19 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
         wrapper.chmod(0o755)
 
         original_path = os.environ["PATH"]
+        original_git_dir = os.environ.get("GIT_DIR")
         os.environ["PATH"] = f"{wrapper_directory}{os.pathsep}{original_path}"
+        os.environ["GIT_DIR"] = str(self.repository / ".git")
         try:
             payload = self.context_payload(
                 self.invoke("SessionStart", source="startup")
             )
         finally:
             os.environ["PATH"] = original_path
+            if original_git_dir is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = original_git_dir
 
         self.assertEqual(payload["status"], "ready")
         for field in (
@@ -557,7 +563,15 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
 
     def test_branch_inspection_failure_is_not_mislabeled_as_detached(self) -> None:
         self.commit_triad()
-        payload = self.invoke_with_git_command_failure("symbolic-ref")
+        original_git_dir = os.environ.get("GIT_DIR")
+        os.environ["GIT_DIR"] = str(self.repository / ".git")
+        try:
+            payload = self.invoke_with_git_command_failure("symbolic-ref")
+        finally:
+            if original_git_dir is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = original_git_dir
 
         self.assertEqual(payload["git"]["head"]["state"], "known")
         self.assertEqual(
@@ -570,6 +584,7 @@ class ProjectDirectionLoaderTests(unittest.TestCase):
         self,
     ) -> None:
         self.commit_triad()
+        self.git("pack-refs", "--all")
 
         payload = self.invoke_with_git_command_failure("rev-parse")
 

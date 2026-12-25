@@ -118,36 +118,85 @@ def unknown_git_value(
     return {"state": "unknown", **fields, "reason": reason}
 
 
+_HEAD_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
+
+
+def _resolve_head_from_files(root: Path) -> tuple[str | None, str | None, bool]:
+    """Resolve (head_sha, branch_name, detached) from .git files without spawning git.
+
+    Returns (None, branch_name, False) when HEAD points to a packed or unborn ref,
+    or (None, None, False) when .git cannot be resolved directly.
+    """
+    if os.environ.get("GIT_DIR") or os.environ.get("GIT_WORK_TREE"):
+        return None, None, False
+    paths = git_dir_paths(root)
+    if paths is None:
+        return None, None, False
+    git_dir, common_dir = paths
+    try:
+        head_text = (git_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None, None, False
+    if _HEAD_SHA_RE.match(head_text):
+        return head_text.lower(), None, True
+    if not head_text.startswith("ref:"):
+        return None, None, False
+    ref = head_text.split(":", 1)[1].strip()
+    if not ref.startswith("refs/heads/") or ".." in ref.split("/"):
+        return None, None, False
+    branch_name = ref.removeprefix("refs/heads/")
+    for base in (git_dir, common_dir):
+        ref_path = base / ref
+        try:
+            if ref_path.is_file():
+                sha = ref_path.read_text(encoding="utf-8", errors="replace").strip()
+                if _HEAD_SHA_RE.match(sha):
+                    return sha.lower(), branch_name, False
+                return None, branch_name, False
+        except OSError:
+            continue
+    return None, branch_name, False
+
+
 def git_metadata_with_ref(root: Path) -> tuple[dict[str, object], str | None]:
     """Report branch, HEAD, configured upstream, known ahead/behind state, and full upstream ref."""
-    head_result = run_git(root, "rev-parse", "--verify", "HEAD")
-    head_value = (
-        head_result.stdout.strip()
-        if head_result is not None and head_result.returncode == 0
-        else ""
-    )
+    head_value, file_branch, file_detached = _resolve_head_from_files(root)
+    if head_value is None:
+        head_result = run_git(root, "rev-parse", "--verify", "HEAD")
+        head_value = (
+            head_result.stdout.strip()
+            if head_result is not None and head_result.returncode == 0
+            else ""
+        )
     head = (
         {"state": "known", "sha": head_value}
         if head_value
         else unknown_git_value({"sha": None}, "unborn_or_unresolved")
     )
 
-    branch_result = run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
-    branch_name = (
-        branch_result.stdout.strip()
-        if branch_result is not None and branch_result.returncode == 0
-        else ""
-    )
-    if branch_name:
+    if file_branch:
+        branch_name = file_branch
         branch: dict[str, object] = {"state": "branch", "name": branch_name}
-    elif (
-        branch_result is not None
-        and branch_result.returncode == 1
-        and head["state"] == "known"
-    ):
+    elif file_detached and head["state"] == "known":
+        branch_name = ""
         branch = {"state": "detached", "name": None}
     else:
-        branch = unknown_git_value({"name": None}, "inspection_failed")
+        branch_result = run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+        branch_name = (
+            branch_result.stdout.strip()
+            if branch_result is not None and branch_result.returncode == 0
+            else ""
+        )
+        if branch_name:
+            branch = {"state": "branch", "name": branch_name}
+        elif (
+            branch_result is not None
+            and branch_result.returncode == 1
+            and head["state"] == "known"
+        ):
+            branch = {"state": "detached", "name": None}
+        else:
+            branch = unknown_git_value({"name": None}, "inspection_failed")
 
     upstream_full: str | None = None
     track = ""

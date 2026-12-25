@@ -1441,10 +1441,38 @@ class ElonGateTests(unittest.TestCase):
         loader.chmod(0o755)
         for api in ("v1", "v2"):
             for command in ("gh issue create", "g''h", r"g\h", "g\\\nh", "sh -c ls",
-                            "bash -c ls", "eval ls", "tool_call"):
+                            "bash -c ls", r"ba\sh -c ls", "/bin/sh -c ls", "eval ls", "tool_call"):
                 with self.subTest(api=api, command=command):
                     self.assertTrue(self.opencode_gate(module, command, api).startswith("blocked:"))
-            self.assertEqual(self.opencode_gate(module, "ls", api), "allowed")
+            for benign in ("ls", "ssh rocky", "pytest -k foo_hash", "rg dashboard src/",
+                           "python3 -c 'print(1)'", "pnpm test --filter high"):
+                with self.subTest(api=api, benign=benign):
+                    self.assertEqual(self.opencode_gate(module, benign, api), "allowed")
+
+    def test_fast_filter_skips_non_agents_reads_and_word_substrings(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "bin"))
+        import agentsmd_dispatch as dispatch
+
+        for benign in ("ssh rocky", "pytest -k foo_hash", "rg dashboard src/",
+                       "echo high", "cat digital.txt", "python3 -c 'evaluate()'"):
+            with self.subTest(benign=benign):
+                self.assertFalse(dispatch.shell_candidate(benign))
+        for trigger in ('g"h" issue create', r"ba\sh -c ls", "/bin/sh -c ls",
+                        "zsh -c ls", "dash -c ls", "ksh -c ls", "eval ls",
+                        "git status", "cat other/AGENTS.md"):
+            with self.subTest(trigger=trigger):
+                self.assertTrue(dispatch.shell_candidate(trigger))
+        with mock.patch.dict(sys.modules, {"agentsmd_tool_gate": None}):
+            for tool in ("Read", "read", "read_file"):
+                for key in ("file_path", "filePath", "path"):
+                    self.assertIsNone(
+                        dispatch.tool_gate(
+                            {"tool_name": tool, "tool_input": {key: "/tmp/src/app.py"}},
+                            str(self.cwd),
+                            "claude",
+                        )
+                    )
 
     @unittest.skipIf(NODE is None, "node is not on PATH")
     def test_opencode_plugin_fails_closed_without_loader(self) -> None:

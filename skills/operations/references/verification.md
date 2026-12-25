@@ -48,6 +48,8 @@ remains blocked.
 ## Independent review
 
 A reviewer that only reads a diff creates no worktree; only test runs need one.
+By default, reviewers reuse the author's recorded exact-SHA passing proof and
+re-run a targeted check only when falsifying a specific suspect claim.
 
 Each authored implementation slice needs independent review of its exact SHA by
 an agent that did not author it, delegated under core execution routing. The exception is a slice consisting solely of an exact
@@ -140,8 +142,10 @@ verdict, version transition, artifact digest, external target, authority, timest
 replace exact current proof.
 
 Assign each check an owner and retain command, result, and exact candidate.
-Coordinator/worker may reuse that proof without duplicate runs when candidate,
-relevant environment, and input assumptions are unchanged. Changed inputs, stale
+Coordinators, workers, and reviewers reuse that recorded exact-SHA proof by
+default without duplicate runs when candidate, relevant environment, and input
+assumptions are unchanged; re-run a targeted check only when falsifying a
+specific suspect claim. Changed inputs, stale
 external state, or incomplete evidence require affected revalidation under scoped
 policy, otherwise complete proof. Reuse never waives independent review, release
 identity, complete coverage, or fresh external-state checks.

@@ -26,7 +26,10 @@ worktrees and equivalent checkouts are temporary through Delivery Finalization.
 Keep required persistent state, including databases/configuration, outside them;
 secrets and databases never belong in Git. Read-only work may share state only
 without mutating or interfering. Concurrent mutating Issues need separate
-workspaces and disjoint ownership of branch, workspace, and file set.
+workspaces and disjoint ownership of branch, workspace, and file set. When
+lockfiles have not changed, reuse installed dependencies instead of re-running
+`pnpm install` or `uv sync` (use `uv run --no-sync` or the existing
+`.venv/bin/python`).
 
 ## Git and versioning
 
@@ -62,7 +65,10 @@ Keep tightly coupled work under one owner. For each uncertain unit, make the
 smallest authorized experiment, inspect the actual artifact, and keep or revise
 the result. Inconclusive observations do not pass.
 
-Build only proof support that distinguishes success from failure. If a result
+Build only proof support that distinguishes success from failure. Batch related
+edits before running tests: run narrow targeted tests during iteration, run the
+full test suite or typecheck once before commit or PR, and never re-run an
+identical check when its inputs and environment have not changed. If a result
 passes suspiciously easily, check that the observer exercised the intended
 behavior and artifact. Correct defective gates in a reviewable change; never
 weaken acceptance to fit the implementation. Unit checks lead to whole-outcome

@@ -240,7 +240,7 @@ class MuseTests(unittest.TestCase):
             self.assertEqual(self.context(result)["status"], "ready")
 
     def test_quoted_context_falls_back_for_muse_encoded_stdout_only(self):
-        dense = '\"\\\n' * 1350
+        dense = '\"\\\n' * 1300
         (self.repository / "VISION.md").write_text("# Vision\n" + dense)
         (self.source.parent.parent / "PREFERENCES.md").write_text("# Preferences\n" + dense)
         for args in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "fixture"]):

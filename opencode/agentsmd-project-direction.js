@@ -155,12 +155,37 @@ function readSessionStart(directory, sessionID) {
 
 // Match the loader's _FAST_SHELL_KEYWORDS after stripping shell quoting.
 // JSON encodes a backslash followed by a newline as three slashes and n.
-const MAY_GATE = /gh|git|AGENTS\.md|sh|eval|tool_call/;
+const SHELL_TOOLS = new Set([
+  "Bash",
+  "bash",
+  "shell",
+  "local_shell",
+  "exec_command",
+  "run_terminal_command",
+]);
+const MAY_GATE = /\b(?:gh|git|AGENTS\.md|(?:ba|z|da|k)?sh|eval|tool_call)\b/;
 
 function elonGate(directory, sessionID, tool, args) {
-  const text = JSON.stringify(args ?? {}).replace(/\\{3}n|[\\'"]/g, "");
-  if (!MAY_GATE.test(text) && !/(delegate_task|t3_thread_launch|tool_call)$/.test(tool)) {
-    return null;
+  const toolName = typeof tool === "string" ? tool : "";
+  const isDelegate = /(delegate_task|t3_thread_launch|tool_call)$/.test(toolName);
+  if (!isDelegate) {
+    const lowerTool = toolName.toLowerCase();
+    if (lowerTool === "read" || lowerTool === "read_file") {
+      const path = args && (args.file_path || args.filePath || args.path);
+      if (typeof path !== "string" || !path.endsWith("AGENTS.md")) {
+        return null;
+      }
+    } else if (SHELL_TOOLS.has(toolName)) {
+      const command = args && args.command;
+      const text = typeof command === "string"
+        ? command.replace(/\\\n|[\\'"]/g, "")
+        : JSON.stringify(command ?? args ?? {}).replace(/\\{3}n|[\\'"]/g, "");
+      if (!MAY_GATE.test(text)) {
+        return null;
+      }
+    } else {
+      return null;
+    }
   }
   let result;
   try {
