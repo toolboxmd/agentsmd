@@ -477,11 +477,12 @@ class OperationsContractTests(unittest.TestCase):
         )
         self.assertIn("obtain one scoped user approval before any `settings mutation`", setup)
 
-    def test_review_blocking_bar_is_pasted_into_briefs_and_caps_same_area_patching(self):
+    def test_review_blocking_bar_is_pasted_into_briefs_and_caps_review_rounds(self):
         # Issue #313: guidance in review-method.md alone did not stop speculative
         # edge-case blocking rounds; reviewer briefs must carry the blocking bar
-        # verbatim and coordinators must stop patching after three blocking rounds
-        # in the same area.
+        # verbatim. Issue #350 replaced the old three-round same-area cap: a
+        # 30-day fleet audit found review-fix loops were about 21% of spend, so
+        # two consecutive blocking rounds on one PR now return to the planner.
         verification = words(SKILL.parent / "references/verification.md")
         orchestration = words(SKILL.parent / "references/orchestration.md")
         review_index = words(SKILL.parent / "procedures/code-review/index.md")
@@ -499,19 +500,73 @@ class OperationsContractTests(unittest.TestCase):
                 self.assertIn("`note`", text)
                 self.assertIn("diff has grown far past what the Issue needs", text)
 
+        cap = (
+            "After two consecutive review rounds produce `blocking` findings on the same PR, "
+            "stop patching in place and return to the planner to split, respecify, redesign, "
+            "or escalate to the user."
+        )
+        for doc_name, text in (
+            ("verification.md", verification),
+            ("orchestration.md", orchestration),
+            ("review-method.md", review_method),
+        ):
+            with self.subTest(cap_owner=doc_name):
+                self.assertIn(cap, text)
+                self.assertNotIn("three consecutive review rounds", text)
+
         for doc_name, text in (
             ("verification.md", verification),
             ("orchestration.md", orchestration),
         ):
             with self.subTest(brief_owner=doc_name):
                 self.assertRegex(text, r"[Pp]aste.*blocking bar.*verbatim")
-                self.assertIn("three consecutive review rounds", text)
-                self.assertRegex(text, r"split that part into its own Issue or redesign it.*report to the user")
                 self.assertRegex(text, r"(?:[Ff]ile.*`note`.*drop|[Ff]ile or drop `note`).*same PR by default")
 
-        self.assertIn("three consecutive review rounds", review_method)
-        self.assertRegex(review_method, r"split that part into its own Issue or redesign it.*report to the user")
         self.assertRegex(review_method, r"[Ff]ile `note` findings as follow-up Issues or drop them; do not fix them in the same PR by default")
+
+    def test_later_review_rounds_inspect_only_the_delta(self):
+        # Issue #350: 67% of PR review spend went to round 2+, where reviewers
+        # re-audited untouched code instead of checking the fixes.
+        verification = words(SKILL.parent / "references/verification.md")
+        orchestration = words(SKILL.parent / "references/orchestration.md")
+        review_method = words(SKILL.parent / "procedures/code-review/references/review-method.md")
+        for doc_name, text in (("verification.md", verification), ("review-method.md", review_method)):
+            with self.subTest(document=doc_name):
+                self.assertIn("commit delta since the previously reviewed SHA", text)
+                self.assertRegex(text, r"each prior `blocking` finding.*directly affected callers")
+                self.assertIn("unless the fix changed a shared contract", text)
+        self.assertRegex(orchestration, r"round 2 or later.*previously reviewed SHA.*prior `blocking` findings")
+
+    def test_review_dispatch_requires_a_passing_local_gate_on_the_exact_sha(self):
+        # Issue #350: untested commits were sent to independent review and
+        # failed on checks the author could have run locally.
+        verification = words(SKILL.parent / "references/verification.md")
+        orchestration = words(SKILL.parent / "references/orchestration.md")
+        self.assertRegex(
+            verification,
+            r"[Bb]efore dispatching independent review.*local verification gate on the exact commit SHA",
+        )
+        self.assertIn("types, lint, affected tests, and fork or version checks when the repository declares them", verification)
+        self.assertRegex(verification, r"[Rr]ecord the passing output")
+        self.assertIn("Never send an untested or failing commit to independent review.", verification)
+        self.assertRegex(orchestration, r"local verification gate.*exact SHA.*verification\.md#independent-review")
+
+    def test_coordinator_threads_are_bounded_to_one_outcome(self):
+        # Issue #350: permanent 300k-967k-context coordinator threads spanning
+        # Issues and projects drove 13.6% of fleet spend.
+        orchestration = words(SKILL.parent / "references/orchestration.md")
+        self.assertIn("one bounded coordinator thread per outcome", orchestration)
+        self.assertRegex(orchestration, r"durable state in the owning Issue or PR")
+        self.assertRegex(orchestration, r"fresh thread for the next outcome")
+        self.assertRegex(orchestration, r"several Issues, projects, or days")
+
+    def test_closed_question_judges_prefer_bare_and_workers_keep_full_rules(self):
+        # Issue #350: self-contained judges and lookups paid for the full
+        # repository rule load they never use.
+        orchestration = words(SKILL.parent / "references/orchestration.md")
+        self.assertRegex(orchestration, r"`judge`.*rubric.*closed-question read-only lookup.*prefer `bare`")
+        self.assertIn("`orchestrator_capabilities` reports `bare.supported: true`", orchestration)
+        self.assertIn("Workers and reviewers keep full rules and authority.", orchestration)
 
     def test_defenses_and_blocking_findings_need_a_trigger_from_real_use(self):
         # Issue #315: implementers added, and reviewers blocked on, defenses for

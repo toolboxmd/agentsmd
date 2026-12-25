@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.15.0] - 2026-12-24
+
+### Added
+
+- Gate review on local checks, cap review loops at 2 rounds, bound coordinator threads, and prefer bare for closed-question judges (#350)
+
 ## [17.14.9] - 2026-12-24
 
 ### Changed
