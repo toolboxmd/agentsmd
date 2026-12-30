@@ -240,7 +240,9 @@ class MuseTests(unittest.TestCase):
             self.assertEqual(self.context(result)["status"], "ready")
 
     def test_quoted_context_falls_back_for_muse_encoded_stdout_only(self):
-        dense = '\"\\\n' * 1350
+        # JSON writes each control character as six bytes, so the encoded output
+        # passes Muse's limit while the context stays far below the shared one.
+        dense = "\x01" * 1500
         (self.repository / "VISION.md").write_text("# Vision\n" + dense)
         (self.source.parent.parent / "PREFERENCES.md").write_text("# Preferences\n" + dense)
         for args in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "fixture"]):
@@ -253,12 +255,15 @@ class MuseTests(unittest.TestCase):
         full = subprocess.run([str(ROOT / "bin/project-direction"), "hook", "--host", "claude"],
                               input=json.dumps(payload), text=True, capture_output=True, env=self.env)
         context = json.loads(full.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(parse_block(context)["status"], "ready")
         self.assertLess(len(context.encode()), 10000)
         self.assertGreater(len(full.stdout.encode()), 16384)
         result = self.call("session-start")
         report = self.context(result)
         self.assertEqual(report["status"], "read_required")
         self.assertEqual(report["preferences"]["status"], "read_required")
+        self.assertLess(report["context"]["bytes"], 10000)
+        self.assertGreater(report["context"]["stdout_bytes"], 16384)
         self.assertTrue(all("content" not in item for item in report["files"]))
         self.assertLessEqual(len(result.stdout.encode()), 16384)
 
