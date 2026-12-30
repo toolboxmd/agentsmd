@@ -842,6 +842,15 @@ class SkillContractTests(unittest.TestCase):
         ):
             self.assertIn(required, agents)
 
+    def test_global_contract_requires_checkpointing_and_resuming_work(self) -> None:
+        agents = read_text("global/AGENTS.md")
+        section = agents.split("\n## Work\n", 1)[1].split("\n## ", 1)[0]
+        work = " ".join(section.lower().split())
+        self.assertIn("checkpoint multi-step, long, or costly work", work)
+        self.assertIn("persist each completed step", work)
+        self.assertIn("durable storage", work)
+        self.assertIn("resume from saved outputs", work)
+
     def test_global_contract_routes_material_algorithm_work(self) -> None:
         agents = read_text("global/AGENTS.md")
         normalized = " ".join(agents.split())
