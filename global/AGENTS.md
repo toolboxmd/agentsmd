@@ -163,6 +163,9 @@ the user wants solved.
   or that only the user can fix (hardware, accounts, billing, credentials, app
   settings), in the private tracker that preferences name; if none is named,
   tell the user.
+- Checkpoint multi-step, long, or costly work: persist each completed step to
+  disk, Git, or durable storage and resume from saved outputs instead of an
+  all-or-nothing run.
 - Persistent Machine Automation: before creating or changing a machine service,
   scheduled job, or health or recovery automation meant to outlive the task,
   read `docs/adr/0001-persistent-host-automation.md` in full.

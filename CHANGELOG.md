@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.15.3] - 2026-12-30
+
+### Changed
+
+- Require checkpointing and resuming multi-step, long, or costly work in global/AGENTS.md (#355)
+
 ## [17.15.2] - 2026-12-30
 
 ### Changed
