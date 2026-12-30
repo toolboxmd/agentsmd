@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.15.1] - 2026-12-30
+
+### Changed
+
+- Fix the red Muse encoded-output test so it exercises the Muse stdout limit (#340, #347)
+
 ## [17.15.0] - 2026-12-24
 
 ### Added
