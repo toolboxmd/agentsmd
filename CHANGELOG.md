@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.15.2] - 2026-12-30
+
+### Changed
+
+- Remove the Specify exact-key gate; the Specify Cue entry covers spec and parent Issues (#357)
+
 ## [17.15.1] - 2026-12-30
 
 ### Changed
