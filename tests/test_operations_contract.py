@@ -568,6 +568,24 @@ class OperationsContractTests(unittest.TestCase):
         self.assertIn("`orchestrator_capabilities` reports `bare.supported: true`", orchestration)
         self.assertIn("Workers and reviewers keep full rules and authority.", orchestration)
 
+    def test_independent_non_conflicting_work_fans_out_in_parallel(self):
+        # Issue #362: coordinators serialized independent web forms and tasks in
+        # one child agent because Execution mode only named Git worktree PRs.
+        routing = words(ROOT / "global/AGENTS.md").split("## Execution and module routing", 1)[1].split(" ## ", 1)[0]
+        self.assertRegex(routing, r"independent units that do not contend on a shared resource")
+        self.assertIn("login/2FA session", routing)
+        self.assertRegex(routing, r"fan them out across parallel agents.*one agent per independent unit.*instead of serializing")
+
+        execution_mode = (
+            words(SKILL.parent / "references/orchestration.md")
+            .split("## Execution mode", 1)[1]
+            .split(" ## ", 1)[0]
+        )
+        self.assertIn("Parallel fan-out", execution_mode)
+        self.assertRegex(execution_mode, r"web forms.*lookups.*checks")
+        self.assertIn("bounded-delegation.md", execution_mode)
+        self.assertRegex(execution_mode, r"one agent per unit.*instead of serializing")
+
     def test_defenses_and_blocking_findings_need_a_trigger_from_real_use(self):
         # Issue #315: implementers added, and reviewers blocked on, defenses for
         # millisecond races and multi-user collisions in a single-user tool. A
