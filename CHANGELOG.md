@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.16.0] - 2026-12-31
+
+### Added
+
+- Add act-yourself guidance to the conversation reminder and deliver it once per user message on Antigravity (#354)
+
 ## [17.15.3] - 2026-12-30
 
 ### Changed

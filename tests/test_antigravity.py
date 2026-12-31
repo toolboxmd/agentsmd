@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.direction_block import parse_block
+from tests.direction_block import BLOCK_START, REMINDER, parse_block
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -302,6 +302,66 @@ class AntigravityTests(unittest.TestCase):
         # A genuine rewind back to step 0 still restores both startup steps.
         self.assertEqual(self.call("PreInvocation", initialNumSteps=0), start)
         self.assertEqual(self.call("PreInvocation", initialNumSteps=2), {})
+
+    def test_conversation_reminder_runs_once_per_user_message_not_per_model_step(self):
+        expected_reminder = {"injectSteps": [{"systemMessage": {"systemMessage": REMINDER}}]}
+        # SessionStart delivers Project Direction + operations pointer, without the reminder.
+        start = self.call("SessionStart")
+        self.assertEqual(len(start["injectSteps"]), 2)
+        start_msg = start["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertNotIn(REMINDER, start_msg)
+
+        # First user message: invocationNum=0 gets only the reminder (no full Project Direction).
+        turn1_step0 = self.call("PreInvocation", invocationNum=0, initialNumSteps=1,
+                                lastUserInput="first question")
+        self.assertEqual(turn1_step0, expected_reminder)
+        self.assertNotIn(BLOCK_START, turn1_step0["injectSteps"][0]["systemMessage"]["systemMessage"])
+        # Later model steps in the same user turn emit nothing.
+        self.assertEqual(self.call("PreInvocation", invocationNum=1, initialNumSteps=5,
+                                   lastUserInput="first question"), {})
+        self.assertEqual(self.call("PreInvocation", invocationNum=2, initialNumSteps=8,
+                                   lastUserInput="first question"), {})
+
+        # Follow-up user message: invocationNum=0 gets only the reminder again.
+        turn2_step0 = self.call("PreInvocation", invocationNum=0, initialNumSteps=10,
+                                lastUserInput="follow-up")
+        self.assertEqual(turn2_step0, expected_reminder)
+        self.assertEqual(self.call("PreInvocation", invocationNum=1, initialNumSteps=13,
+                                   lastUserInput="follow-up"), {})
+
+        # Identical follow-up user message still gets the reminder at invocationNum=0.
+        turn3_step0 = self.call("PreInvocation", invocationNum=0, initialNumSteps=15,
+                                lastUserInput="follow-up")
+        self.assertEqual(turn3_step0, expected_reminder)
+        self.assertEqual(self.call("PreInvocation", invocationNum=1, initialNumSteps=18,
+                                   lastUserInput="follow-up"), {})
+
+        # Non-int invocationNum values (including bool False == 0) never trigger the reminder.
+        for bad in (False, "0", None):
+            with self.subTest(invocationNum=bad):
+                self.assertEqual(self.call("PreInvocation", invocationNum=bad, initialNumSteps=20), {})
+
+        # When context changes on a new user message, the updated block carries the reminder once.
+        private = self.source.parent.parent / "PREFERENCES.md"
+        private.write_text("updated defaults")
+        changed = self.call("PreInvocation", invocationNum=0, initialNumSteps=22,
+                            lastUserInput="after prefs edit")
+        self.assertEqual(len(changed["injectSteps"]), 1)
+        changed_msg = changed["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertEqual(parse_block(changed_msg)["preferences"]["content"], "updated defaults")
+        self.assertTrue(changed_msg.endswith("\n\n" + REMINDER))
+        self.assertEqual(changed_msg.count(REMINDER), 1)
+        self.assertEqual(self.call("PreInvocation", invocationNum=1, initialNumSteps=25,
+                                   lastUserInput="after prefs edit"), {})
+
+        # Rewind to step 0 on a new user message restores startup steps with the reminder once.
+        rewound = self.call("PreInvocation", invocationNum=0, initialNumSteps=0,
+                            lastUserInput="rewound turn")
+        self.assertEqual(len(rewound["injectSteps"]), 2)
+        rewound_msg = rewound["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertTrue(rewound_msg.endswith("\n\n" + REMINDER))
+        self.assertEqual(rewound_msg.count(REMINDER), 1)
+        self.assertIn("operations", rewound["injectSteps"][1]["systemMessage"]["systemMessage"])
 
     def test_pretooluse_covers_read_file_and_delegate_task_target_rules(self):
         other = self.base / "other-repo"

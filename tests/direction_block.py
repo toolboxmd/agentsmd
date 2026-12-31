@@ -12,7 +12,10 @@ REMINDER = (
     "needs more. Apply the Elon method in your reasoning before any design "
     "recommendation; don't paste the record into chat. Before writing "
     "unverified, probably, not checked, or I don't know about something you "
-    "can check within reach and authority, check it first."
+    "can check within reach and authority, check it first. Do every step you "
+    "can yourself: log in, click, get codes from the vault, email or messages, "
+    "and sign when you have the access and authority. Hand a step to the user "
+    "only when they alone can do it or you lack permission."
 )
 
 

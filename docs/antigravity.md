@@ -54,8 +54,8 @@ Verify the enabled plugin's source and version. Antigravity loads its relative c
 
 | Event | Result |
 | --- | --- |
-| `SessionStart` | Inject the complete Project Direction block or the full-read fallback, the conversation reminder and the operations pointer as persistent system messages. |
-| `PreInvocation` | Compare the current context fingerprint with the last one delivered to this conversation. Inject changes and restore the latest block if the trajectory rewinds to or before its injection. Startup has no reported injection index. The first invocation bounds the two startup steps. A shorter history conservatively restores both. An unchanged invocation returns `{}`. |
+| `SessionStart` | Inject the complete Project Direction block or the full-read fallback and the operations pointer as persistent system messages. |
+| `PreInvocation` | Compare the current context fingerprint with the last one delivered to this conversation. Inject changes and restore the latest block if the trajectory rewinds to or before its injection. Startup has no reported injection index. The first invocation bounds the two startup steps. A shorter history conservatively restores both. On the first model step of each user message (`invocationNum == 0`), inject the conversation reminder (appended to changed context, or alone when unchanged); later model steps in the same turn return `{}` when unchanged. |
 | `PreToolUse` | Read `toolCall.args.CommandLine` on `run_command`. The shared Elon gate checks Issue, PR and REST creates through `gh`. Return `decision: "deny"` with the reason for a block, or `decision: "allow"` to continue normal permission checks. Both responses exit zero. |
 
 Antigravity documents no hook injection size limit. AgentsMD uses its conservative 10,000 UTF-8 byte budget for the direction block, with hashes and full-read instructions when it exceeds that budget. That budget is unverified in a live CLI. The separate [rules limits](https://antigravity.google/docs/rules.md#size-limits-and-token-budgets) apply to the native global file. If the CLI shows a pointer or a truncated rule, the hook directs the agent to read the canonical file in full.

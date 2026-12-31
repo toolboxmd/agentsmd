@@ -308,7 +308,7 @@ healthy and carries your private preferences.
 | Claude Code | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | The loader emits nothing on `PreToolUse`; it runs only the Elon gate | Plugin hook (`hooks/hooks.json`), including the `operations` pointer at `SessionStart` | Explicit reading when the hook reports a problem; `UserPromptSubmit` and `SubagentStart` delivery was not separately exercised live |
 | Grok Build | `PreToolUse`, on the first tool call of a session | `SessionStart`, `UserPromptSubmit`, `SubagentStart`: Grok discards their output | Owned global hook file from `bin/agentsmd-grok-hook` | Explicit reading for the first response, before the first tool call |
 | OpenCode | Every session, appended to the system prompt | OpenCode has no such lifecycle events | Plugin `experimental.chat.system.transform` (1.x) or `session.hook("context")` (2.x), which also appends the `operations` pointer; `tool.execute.before` (1.x) or `tool.hook("execute.before")` (2.x) runs the Elon gate | Explicit reading when the plugin reports a problem |
-| Antigravity CLI | `SessionStart` and changed context at `PreInvocation` | `PreToolUse` runs only the Elon gate | Global hook steps persist in history | Subagent and post-compaction delivery unverified |
+| Antigravity CLI | `SessionStart`, per-message reminder at `PreInvocation` (`invocationNum == 0`), and changed context at `PreInvocation` | `PreToolUse` runs only the Elon gate | Global hook steps persist in history | Subagent and post-compaction delivery unverified |
 | Muse | `SessionStart`, `UserPromptSubmit`, `SubagentStart` | `PreToolUse` runs only the Elon gate | Native plugin wrappers, plus the operations pointer at `SessionStart` | PostCompact re-delivery unproven; live tool-call blocking pending Live Verification |
 
 `SessionStart` loads at startup, resume, clear, and compact on Codex and Claude
@@ -325,7 +325,10 @@ block, or alone when the block is unchanged:
 > needs more. Apply the Elon method in your reasoning before any design
 > recommendation; don't paste the record into chat. Before writing unverified,
 > probably, not checked, or I don't know about something you can check within
-> reach and authority, check it first.
+> reach and authority, check it first. Do every step you can yourself: log in,
+> click, get codes from the vault, email or messages, and sign when you have
+> the access and authority. Hand a step to the user only when they alone can
+> do it or you lack permission.
 
 The text lives once, in `bin/project-direction`, and reaches each harness
 through the hook that already runs there:
@@ -334,7 +337,7 @@ through the hook that already runs there:
 | --- | --- |
 | Claude Code, Codex | `UserPromptSubmit` from `hooks/hooks.json` |
 | Muse | The `UserPromptSubmit` wrapper |
-| Antigravity CLI | Once at `SessionStart`, retained in conversation history |
+| Antigravity CLI | `PreInvocation` when `invocationNum == 0` (once per user message, not on later model steps) |
 | OpenCode | `experimental.chat.system.transform` (1.x) or `session.hook("context")` (2.x), as the last line of the loader context on every request |
 | Grok Build | Not supported. Grok discards the output of an allowing `UserPromptSubmit` hook, and `PreToolUse` fires on every tool call, which would repeat the reminder many times per turn |
 

@@ -29,6 +29,7 @@ def response(event: str, payload: dict) -> dict:
     normalized: dict = {"hook_event_name": EVENTS[event], "cwd": cwd, "session_id": session}
     if event == "PreInvocation":
         normalized["initial_step_count"] = payload.get("initialNumSteps")
+        normalized["invocation_num"] = payload.get("invocationNum")
     if event == "PreToolUse":
         call = payload.get("toolCall")
         if not isinstance(call, dict) or not isinstance(call.get("name"), str):
