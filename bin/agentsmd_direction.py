@@ -59,8 +59,23 @@ CONVERSATION_REMINDER = (
     "needs more. Apply the Elon method in your reasoning before any design "
     "recommendation; don't paste the record into chat. Before writing "
     "unverified, probably, not checked, or I don't know about something you "
-    "can check within reach and authority, check it first."
+    "can check within reach and authority, check it first. Do every step you "
+    "can yourself: log in, click, get codes from the vault, email or messages, "
+    "and sign when you have the access and authority. Hand a step to the user "
+    "only when they alone can do it or you lack permission."
 )
+
+
+def conversation_reminder(harness: str, event: str, event_input: dict) -> str | None:
+    """Return the conversation reminder when this harness and event should carry it."""
+    reminder_event = {"grok": None, "opencode": "SessionStart"}.get(harness, "UserPromptSubmit")
+    if event != reminder_event:
+        return None
+    if harness == "antigravity":
+        invocation = event_input.get("invocation_num")
+        if type(invocation) is not int or invocation != 0:
+            return None
+    return CONVERSATION_REMINDER
 
 
 def git_root(cwd: str) -> Path | None:
@@ -1017,7 +1032,8 @@ def remember_start(harness: str, session: str, cwd: str) -> None:
 
 
 def deliver(event_input: dict, harness: str, require_unambiguous: bool, grok: bool):
-    event = event_input["hook_event_name"]
+    incoming_event = event_input["hook_event_name"]
+    event = incoming_event
     cwd = event_input["cwd"]
     root = git_root(cwd) if cwd else None
     session_id = event_input.get("session_id")
@@ -1075,10 +1091,8 @@ def deliver(event_input: dict, harness: str, require_unambiguous: bool, grok: bo
                 except OSError:
                     fast_ok = False
             if fast_ok:
-                reminder_event = {"grok": None, "opencode": "SessionStart",
-                                  "antigravity": "SessionStart"}.get(harness, "UserPromptSubmit")
-                reminder = CONVERSATION_REMINDER if event == reminder_event else None
-                if reminder is not None and harness != "antigravity":
+                reminder = conversation_reminder(harness, incoming_event, event_input)
+                if reminder is not None:
                     return 0, {"hookSpecificOutput": {"hookEventName": event, "additionalContext": reminder}}, None
                 return 0, None, None
 
@@ -1136,7 +1150,7 @@ def deliver(event_input: dict, harness: str, require_unambiguous: bool, grok: bo
             latest = cache.get("injected_at_step")
             startup_end = int(startup) if isinstance(startup, str) and startup.isdecimal() else None
             if previous is None or (startup_end is not None and count < startup_end) or (startup_end is None and count == 0):
-                event = "SessionStart"  # Restore the reminder and operations pointer too.
+                event = "SessionStart"  # Restore the operations pointer too.
                 delivery_position["startup_end"] = str(count + 2)
                 skip_unchanged = False
             elif startup_end is None:
@@ -1144,10 +1158,8 @@ def deliver(event_input: dict, harness: str, require_unambiguous: bool, grok: bo
             if isinstance(latest, str) and latest.isdecimal() and count <= int(latest):
                 skip_unchanged = False
             delivery_position["injected_at_step"] = str(count)
-    # OpenCode repeats SessionStart. Antigravity retains its startup reminder.
-    reminder_event = {"grok": None, "opencode": "SessionStart",
-                      "antigravity": "SessionStart"}.get(harness, "UserPromptSubmit")
-    reminder = CONVERSATION_REMINDER if event == reminder_event else None
+    # OpenCode repeats SessionStart. Antigravity delivers on PreInvocation invocationNum == 0.
+    reminder = conversation_reminder(harness, incoming_event, event_input)
     unchanged = skip_unchanged and previous == current_fingerprint
     if unchanged:
         # Updating the signature must not advance Antigravity's last injection step.
@@ -1180,7 +1192,7 @@ def deliver(event_input: dict, harness: str, require_unambiguous: bool, grok: bo
                 "not saved. Later prompts may reload the same context."
             )
     if unchanged and cache_warning is None:
-        if reminder is not None and harness != "antigravity":
+        if reminder is not None:
             return 0, {"hookSpecificOutput": {"hookEventName": event, "additionalContext": reminder}}, None
         return 0, None, None
     if event == "SessionStart" and harness in ("claude", "muse"):
