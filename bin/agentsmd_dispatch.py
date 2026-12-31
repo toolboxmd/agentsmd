@@ -33,8 +33,14 @@ def tool_strings(value: object) -> list[str]:
     return []
 
 
-_FAST_SHELL_KEYWORDS = re.compile(r"gh|git|AGENTS\.md|sh|eval")
+_FAST_SHELL_KEYWORDS = re.compile(r"\b(?:gh|git|AGENTS\.md|(?:ba|z|da|k)?sh|eval)\b")
+_LINE_CONT_RE = re.compile(r"(\\+)\r?\n")
 _STRIP_QUOTE_ESC = str.maketrans("", "", "\\'\"")
+
+
+def _collapse_line_cont(match: re.Match[str]) -> str:
+    # Only an odd run of backslashes escapes the following newline.
+    return "" if len(match.group(1)) % 2 == 1 else "\n"
 
 
 def tool_gate(event_input: dict[str, object], cwd: str, harness: str) -> str | None:
@@ -42,8 +48,11 @@ def tool_gate(event_input: dict[str, object], cwd: str, harness: str) -> str | N
     args = event_input.get("tool_input")
     if not isinstance(args, dict):
         return None
-    if tool.lower() not in ("read", "read_file") and not tool.endswith(
-            ("delegate_task", "t3_thread_launch", "tool_call")):
+    if tool.lower() in ("read", "read_file"):
+        path = args.get("file_path") or args.get("filePath") or args.get("path")
+        if not isinstance(path, str) or not path.endswith("AGENTS.md"):
+            return None
+    elif not tool.endswith(("delegate_task", "t3_thread_launch", "tool_call")):
         if not any(shell_candidate(text) for text in tool_strings(args.get("command"))):
             return None
     from agentsmd_tool_gate import inspect_tool
@@ -51,12 +60,16 @@ def tool_gate(event_input: dict[str, object], cwd: str, harness: str) -> str | N
 
 
 def shell_candidate(text: str) -> bool:
-    probe = (
-        text.replace("\\\n", "").translate(_STRIP_QUOTE_ESC)
-        if ("\\" in text or "'" in text or '"' in text)
-        else text
-    )
-    return bool(_FAST_SHELL_KEYWORDS.search(probe))
+    if _FAST_SHELL_KEYWORDS.search(text):
+        return True
+    if "\\" not in text and "'" not in text and '"' not in text:
+        return False
+    if _FAST_SHELL_KEYWORDS.search(text.translate(_STRIP_QUOTE_ESC)):
+        return True
+    if "\\\n" in text or "\\\r\n" in text:
+        collapsed = _LINE_CONT_RE.sub(_collapse_line_cont, text).translate(_STRIP_QUOTE_ESC)
+        return bool(_FAST_SHELL_KEYWORDS.search(collapsed))
+    return False
 
 
 def input_error_payload(detail: str) -> dict[str, object]:

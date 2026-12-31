@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.16.1] - 2026-12-31
+
+### Changed
+
+- Add shared-host compute caps, stop procedure re-read storms, tighten PreToolUse fast filters, and consolidate cold SessionStart git spawns
+
 ## [17.16.0] - 2026-12-31
 
 ### Added
