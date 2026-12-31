@@ -154,13 +154,66 @@ function readSessionStart(directory, sessionID) {
 }
 
 // Match the loader's _FAST_SHELL_KEYWORDS after stripping shell quoting.
-// JSON encodes a backslash followed by a newline as three slashes and n.
-const MAY_GATE = /gh|git|AGENTS\.md|sh|eval|tool_call/;
+const SHELL_TOOLS = new Set([
+  "Bash",
+  "bash",
+  "shell",
+  "local_shell",
+  "exec_command",
+  "run_terminal_command",
+]);
+const MAY_GATE = /\b(?:gh|git|AGENTS\.md|(?:ba|z|da|k)?sh|eval|tool_call)\b/;
+const LINE_CONT_RE = /(\\+)\r?\n/g;
+
+function toolStrings(value, out = []) {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) toolStrings(item, out);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) toolStrings(item, out);
+  }
+  return out;
+}
+
+function shellCandidate(text) {
+  if (MAY_GATE.test(text)) {
+    return true;
+  }
+  if (!text.includes("\\") && !text.includes("'") && !text.includes('"')) {
+    return false;
+  }
+  if (MAY_GATE.test(text.replace(/[\\'"]/g, ""))) {
+    return true;
+  }
+  if (text.includes("\\\n") || text.includes("\\\r\n")) {
+    const collapsed = text
+      .replace(LINE_CONT_RE, (_, slashes) => (slashes.length % 2 === 1 ? "" : "\n"))
+      .replace(/[\\'"]/g, "");
+    return MAY_GATE.test(collapsed);
+  }
+  return false;
+}
 
 function elonGate(directory, sessionID, tool, args) {
-  const text = JSON.stringify(args ?? {}).replace(/\\{3}n|[\\'"]/g, "");
-  if (!MAY_GATE.test(text) && !/(delegate_task|t3_thread_launch|tool_call)$/.test(tool)) {
-    return null;
+  const toolName = typeof tool === "string" ? tool : "";
+  const isDelegate = /(delegate_task|t3_thread_launch|tool_call)$/.test(toolName);
+  if (!isDelegate) {
+    const lowerTool = toolName.toLowerCase();
+    if (lowerTool === "read" || lowerTool === "read_file") {
+      const path = args && (args.file_path || args.filePath || args.path);
+      if (typeof path !== "string" || !path.endsWith("AGENTS.md")) {
+        return null;
+      }
+    } else if (SHELL_TOOLS.has(toolName)) {
+      const command = args && args.command;
+      const strings = toolStrings(command !== undefined ? command : (args ?? {}));
+      if (!strings.some(shellCandidate)) {
+        return null;
+      }
+    } else {
+      return null;
+    }
   }
   let result;
   try {

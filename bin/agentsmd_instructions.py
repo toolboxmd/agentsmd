@@ -255,11 +255,15 @@ def guard_checkout(report: dict[str, Any], *, restore_merged: bool = False) -> d
     import shlex
     quoted = shlex.quote(str(root))
     git = f"git -C {quoted}"
-    branch = _git(root, "symbolic-ref", "-q", "HEAD")
-    deleted = _git(root, "ls-files", "--deleted")
-    status = _git(root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
-    if (status is None or status.returncode != 0 or branch is None or branch.returncode > 1 or
-            deleted is None or deleted.returncode != 0):
+    status = _git(
+        root,
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--untracked-files=normal",
+    )
+    if status is None or status.returncode != 0:
         # A Git clone whose state cannot be read is not proven safe.
         report.update(
             healthy=False, status="source-checkout-unverified",
@@ -268,10 +272,35 @@ def guard_checkout(report: dict[str, Any], *, restore_merged: bool = False) -> d
                 f"`{git} status` and fix what it reports, then rerun inspect. "
                 + REREAD_ACTION))
         return report
-    report["checkout_dirty"] = bool(status.stdout)
-    # --short may produce heads/<name> when a tag shares the branch name;
-    # stripping the known namespace preserves a usable git switch argument.
-    branch_name = branch.stdout.strip().removeprefix("refs/heads/")
+    branch_head: str | None = None
+    dirty = False
+    missing_files: list[str] = []
+    for line in status.stdout.splitlines():
+        if line.startswith("# "):
+            if line.startswith("# branch.head "):
+                branch_head = line.removeprefix("# branch.head ").strip()
+            continue
+        if not line:
+            continue
+        dirty = True
+        if line.startswith("1 "):
+            fields = line.split(" ", 8)
+            if len(fields) == 9 and len(fields[1]) == 2 and (fields[1][1] == "D" or fields[1][0] == "D"):
+                missing_files.append(fields[8])
+        elif line.startswith("2 "):
+            fields = line.split(" ", 9)
+            if len(fields) == 10 and len(fields[1]) == 2 and (fields[1][1] == "D" or fields[1][0] == "D"):
+                missing_files.append(fields[9].split("\t", 1)[0])
+    if branch_head is None:
+        report.update(
+            healthy=False, status="source-checkout-unverified",
+            action=(
+                f"Git could not read the canonical AgentsMD clone {root}. Run "
+                f"`{git} status` and fix what it reports, then rerun inspect. "
+                + REREAD_ACTION))
+        return report
+    report["checkout_dirty"] = dirty
+    branch_name = "" if branch_head == "(detached)" else branch_head
     if branch_name != "main":
         tag = _git(root, "tag", "--points-at", "HEAD")
         if tag is None or tag.returncode != 0 or not tag.stdout.strip():
@@ -291,10 +320,10 @@ def guard_checkout(report: dict[str, Any], *, restore_merged: bool = False) -> d
                     f"`{git} checkout \"$({git} describe --tags --abbrev=0 origin/main)\"` "
                     "(a release-tag install), then rerun inspect. " + REREAD_ACTION))
             return report
-    if deleted.stdout.strip():
+    if missing_files:
         report.update(
             healthy=False, status="source-checkout-files-missing",
-            missing_files=deleted.stdout.strip("\n").split("\n")[:20],
+            missing_files=missing_files[:20],
             action=(
                 f"Tracked files are missing from the canonical AgentsMD clone {root}. "
                 f"Restore them with `{git} ls-files -z --deleted | xargs -0 {git} "

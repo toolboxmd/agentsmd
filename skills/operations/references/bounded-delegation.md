@@ -28,7 +28,11 @@ the pilot's tested boundary rather than granting permission.
 Bound in-flight work by the coordinator's capacity to validate and integrate,
 not the harness's maximum worker count. When children share one machine, also
 bound concurrency by that machine's free memory and the agents already running
-there, checking before each wave and shrinking after a resource kill. Use a
+there, checking before each wave and shrinking after a resource kill. In each
+shared-machine worker brief, cap test and build runner fanout (`pytest -n <= 4`,
+`vitest --maxWorkers=2..4`, `pnpm --workspace-concurrency=2`,
+`NODE_OPTIONS=--max-old-space-size=4096`, `cargo -j <= 4`) and limit heavy
+full-suite builds or typechecks to at most 2 concurrent waves per machine. Use a
 rolling window when independent work remains. Add a sub-coordinator only for
 observed coordination load that the extra orientation and reporting actually
 reduces. Reserve effort for proof, integration,

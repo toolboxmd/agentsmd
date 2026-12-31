@@ -31,8 +31,10 @@ def context() -> str:
         "AgentsMD: at the start of every task, and again before each new kind of action "
         "(researching, an experiment, reproducing a defect, the first file edit, a commit, a GitHub "
         f"Issue or a pull request), use the `operations` Skill (or read {SKILL}) and read the "
-        "procedure its routing table links for that action, both in full. Read it in full as its own step, before any "
-        "command for that action. Do this for small tasks too.\n"
+        "procedure its routing table links for that action, both in full, as its own step. Do this "
+        "for small tasks too. Do not re-read `SKILL.md` or a procedure already in this session's "
+        "context unless it changed or context compacted; skip `SKILL.md` when a delegated brief "
+        "already inlines its complete review or task contract.\n"
     )
 
 

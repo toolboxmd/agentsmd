@@ -15,9 +15,24 @@ it. Treat the author's explanation and test report as claims to check. Preserve
 `operations`' required independent exact-candidate review; this procedure supplies
 the method and does not waive that gate or grant merge authority.
 
-Read [review and adjudication](references/review-method.md) in full. For a risky boundary,
-API change, or safety claim, also read [impact analysis](references/impact-analysis.md) in full.
-For structural simplification or comments, read
+Inspect by failure mechanism: behavior (acceptance, defaults, errors,
+boundaries), state and lifetime (ownership, cleanup, retries, concurrency),
+boundaries (trust, authorization, parsing, compatibility), design, proof, and
+delivery scope. Trace paths far enough to prove reachability; an alarming line
+without a reaching input or event is a `note`, not a defect, while unchanged
+code reachable through a changed caller still counts. In a round 2 or later
+review, inspect the commit delta since the previously reviewed SHA and verify
+each prior `blocking` finding and its directly affected callers without
+re-auditing untouched code unless the fix changed a shared contract; after two
+consecutive blocking rounds on the same PR, stop patching in place and return
+to the planner.
+
+For high-risk, cross-boundary, or boundary-contract changes, or when
+adjudicating disputed findings, read
+[review and adjudication](references/review-method.md) in full. For a risky
+boundary, API change, or safety claim, also read
+[impact analysis](references/impact-analysis.md) in full. For structural
+simplification or comments, read
 [structure and constraints](references/structure-and-constraints.md) in full.
 
 Use narrow independent lenses when complexity or a real unresolved disagreement

@@ -377,6 +377,37 @@ class LiveCheckoutGuardTests(unittest.TestCase):
             self.git(self.clone, "rev-parse", "origin/main"),
         )
 
+    def test_guard_checkout_uses_single_git_spawn_on_healthy_main(self) -> None:
+        calls: list[tuple[str, ...]] = []
+        real_git = instructions._git
+
+        def spy(root, *args):
+            calls.append(args)
+            return real_git(root, *args)
+
+        with mock.patch.object(instructions, "_git", side_effect=spy):
+            report = instructions.guard_checkout(instructions.inspect_target(self.target))
+        self.assertTrue(report["healthy"], report)
+        self.assertEqual(len(calls), 1, calls)
+
+    def test_direction_head_and_branch_resolve_without_git_spawns(self) -> None:
+        import agentsmd_direction as direction
+
+        calls: list[tuple[str, ...]] = []
+        real_run_git = direction.run_git
+
+        def spy(root, *args):
+            calls.append(args)
+            return real_run_git(root, *args)
+
+        expected_sha = self.git(self.clone, "rev-parse", "HEAD")
+        with mock.patch.object(direction, "run_git", side_effect=spy):
+            meta, _ = direction.git_metadata_with_ref(self.clone)
+        self.assertEqual(meta["head"], {"state": "known", "sha": expected_sha})
+        self.assertEqual(meta["branch"], {"state": "branch", "name": "main"})
+        self.assertEqual(len(calls), 1, calls)
+        self.assertEqual(calls[0][0], "for-each-ref")
+
 
 if __name__ == "__main__":
     unittest.main()
