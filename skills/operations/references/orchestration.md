@@ -12,6 +12,7 @@ Choose the smallest valid mode under the core's direct/delegated rule:
 | Mode | Use when |
 | --- | --- |
 | Sequential direct work | One merge unit has no useful parallelism. |
+| Parallel fan-out | Independent non-conflicting units (such as separate web forms, lookups, or checks without shared login/2FA sessions, accounts, or file-write conflicts) run one agent per unit under [bounded delegation](bounded-delegation.md) instead of serializing in one agent. |
 | Independent worktree pull requests | Independent merge units have exclusive branches, workspaces, and file sets. |
 | Dependent stacked pull requests | Each predecessor is review-ready at an exact SHA. |
 | Tightly coupled single-writer integration | Contracts, migrations, generated outputs, release identity, or acceptance builds cannot safely separate. |

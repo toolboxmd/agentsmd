@@ -3,6 +3,12 @@
 All completed repository versions are recorded here. Release entries follow
 SemVer and identify one user-consumable repository state.
 
+## [17.15.4] - 2026-12-31
+
+### Changed
+
+- Fan out independent non-conflicting work across parallel agents (#362)
+
 ## [17.15.3] - 2026-12-30
 
 ### Changed
